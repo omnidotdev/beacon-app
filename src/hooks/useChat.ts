@@ -1,13 +1,14 @@
+import type { ComposerAttachment } from "@omnidotdev/thornberry/attachment-composer";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
-import type { ChatMessage, Message } from "@/lib/api";
+import type { ChatMessage, Message, OutgoingAttachments } from "@/lib/api";
 import * as localDb from "@/lib/db/conversations";
 import getChatErrorKind, {
   type BillingNoticeKind,
 } from "@/lib/gateway/chatErrorCode";
 import { NO_PERSONA_ID } from "@/lib/persona";
 import { isNative } from "@/lib/platform";
+import { prepareChatAttachments } from "@/server/functions/attachments";
 import { useApi } from "./useApi";
 
 export interface ToolCallState {
@@ -83,6 +84,7 @@ export function useChat({
         content: m.content,
         timestamp: new Date(m.timestamp),
         isError: m.isError,
+        attachments: m.attachments,
       })),
       ...(streamingMessage ? [streamingMessage] : []),
     ],
@@ -101,9 +103,74 @@ export function useChat({
     setIsConnected(true);
   }, []);
 
+  /**
+   * Send a message, with any attachments. Attachments are checked by the
+   * app's server first (screened, metadata removed, files read); a refusal
+   * returns its reason and nothing is sent or kept
+   */
   const sendMessage = useCallback(
-    async (content: string) => {
-      if (!content.trim() || isLoading) return;
+    async (
+      content: string,
+      attached: ComposerAttachment[] = [],
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if ((!content.trim() && !attached.length) || isLoading) {
+        return { ok: false };
+      }
+
+      let outgoing: OutgoingAttachments | undefined;
+      let kept: localDb.NewAttachment[] = [];
+
+      if (attached.length) {
+        const files = attached.filter((a) => a.kind === "document");
+        let prepared: Awaited<ReturnType<typeof prepareChatAttachments>>;
+
+        try {
+          prepared = await prepareChatAttachments({
+            data: {
+              images: attached
+                .filter((a) => a.kind === "image")
+                .map(({ mediaType, data, name }) => ({
+                  mediaType,
+                  data,
+                  name,
+                })),
+              files: files.map(({ mediaType, data, name }) => ({
+                mediaType,
+                data,
+                name,
+              })),
+            },
+          });
+        } catch {
+          return {
+            ok: false,
+            error: "Attachments couldn't be sent. Try again in a moment.",
+          };
+        }
+
+        if (!prepared.ok) return { ok: false, error: prepared.error };
+
+        outgoing = prepared.attachments;
+        // Kept as sent: the screened image without its metadata, and the
+        // text the assistant read from each file
+        kept = [
+          ...outgoing.images.map((image) => ({
+            kind: "image" as const,
+            name: image.name ?? "Image",
+            mediaType: image.mediaType,
+            data: image.data,
+          })),
+          ...outgoing.documents.map((document, index) => ({
+            kind: "file" as const,
+            name: document.name,
+            mediaType: files[index]?.mediaType ?? "text/plain",
+            text: document.text,
+            detail: document.kind,
+          })),
+        ];
+      }
+
+      const title = content.trim() || kept[0]?.name || "New conversation";
 
       let targetConversation = conversationId;
       let isNewConversation = false;
@@ -114,13 +181,13 @@ export function useChat({
           // Create conversation locally
           const conv = await localDb.createConversation(
             personaId,
-            content.slice(0, 50) + (content.length > 50 ? "..." : ""),
+            title.slice(0, 50) + (title.length > 50 ? "..." : ""),
           );
           targetConversation = conv.id;
           isNewConversation = true;
         } catch (_err) {
           onError?.("Failed to create conversation");
-          return;
+          return { ok: false };
         }
       }
 
@@ -145,8 +212,10 @@ export function useChat({
         }
       }
 
-      // Save user message to local DB
-      await localDb.addMessage(targetConversation, "user", content.trim());
+      // Save user message to local DB, with what was sent with it
+      await localDb.addMessage(targetConversation, "user", content.trim(), {
+        attachments: kept,
+      });
 
       // Add placeholder for streaming assistant response
       const assistantMessage: ChatMessage = {
@@ -248,12 +317,15 @@ export function useChat({
             return next;
           });
         },
+        outgoing,
       );
 
       // Navigate to new conversation after WebSocket is established
       if (isNewConversation) {
         onConversationCreated?.(targetConversation);
       }
+
+      return { ok: true };
     },
     [conversationId, personaId, isLoading, api, onError, onConversationCreated],
   );

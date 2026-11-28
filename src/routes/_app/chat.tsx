@@ -1,3 +1,4 @@
+import type { ComposerAttachment } from "@omnidotdev/thornberry/attachment-composer";
 import {
   createFileRoute,
   useNavigate,
@@ -132,16 +133,16 @@ function ChatPage() {
   }, [persona?.id, clearMessages, navigate]);
 
   const handleSendMessage = useCallback(
-    (content: string) => {
+    async (content: string, attachments?: ComposerAttachment[]) => {
       setError(null);
 
       // Check if a provider is configured before sending
       if (!status?.model && !hasConfiguredProvider) {
         setError("No AI provider configured. Go to Settings to add an API key");
-        return;
+        return { ok: false };
       }
 
-      sendMessage(content);
+      return sendMessage(content, attachments);
     },
     [sendMessage, status, hasConfiguredProvider],
   );

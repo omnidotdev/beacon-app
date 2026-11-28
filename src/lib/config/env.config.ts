@@ -42,3 +42,17 @@ export const isDevEnv = import.meta.env.DEV;
 if (!SYNAPSE_API_URL)
   console.warn("SYNAPSE_API_URL not set, notifications disabled");
 if (!AUTH_URL) console.warn("AUTH_URL not set, identity integration disabled");
+
+// Chat attachments: images are screened through See Less and signed for the
+// gateway before sending; without these, production refuses images (files
+// still work)
+if (typeof window === "undefined") {
+  if (!process.env.SEE_LESS_URL || !process.env.SEE_LESS_API_KEY)
+    console.warn(
+      "SEE_LESS_URL/SEE_LESS_API_KEY not set, image attachments refused in production",
+    );
+  if (!process.env.BEACON_ATTACHMENT_SECRET)
+    console.warn(
+      "BEACON_ATTACHMENT_SECRET not set, image attachments refused in production",
+    );
+}
