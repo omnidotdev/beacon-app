@@ -50,6 +50,30 @@ export interface Message {
   content: string;
   timestamp: number;
   isError?: boolean;
+  /** What was sent with the message, kept with its conversation */
+  attachments?: MessageAttachment[];
+}
+
+/** An image or file sent with a message, as shown in the conversation */
+export interface MessageAttachment {
+  id: string;
+  kind: "image" | "file";
+  name: string;
+  /** An image's `data:` URL */
+  src?: string;
+  /** A file's kind: PDF, text, Markdown, or CSV */
+  detail?: string;
+}
+
+/**
+ * A message's attachments as sent to the gateway, after the app's server
+ * checked them: screened images (with the receipt that signs them) and the
+ * text read from each file
+ */
+export interface OutgoingAttachments {
+  images: { mediaType: string; data: string; name?: string }[];
+  documents: { name: string; kind: string; text: string; truncated: boolean }[];
+  receipt?: string;
 }
 
 // Persona
@@ -194,6 +218,7 @@ export interface ChatMessage {
   timestamp: Date;
   isStreaming?: boolean;
   isError?: boolean;
+  attachments?: MessageAttachment[];
 }
 
 // API client interface
@@ -238,6 +263,7 @@ export interface ApiClient {
       output: string,
       isError: boolean,
     ) => void,
+    attachments?: OutgoingAttachments,
   ): Promise<void>;
 
   // Persona

@@ -1,9 +1,10 @@
 // Conversation and message operations for local IndexedDB storage
 
-import type { Conversation, Message } from "../api/types";
+import type { Conversation, Message, MessageAttachment } from "../api/types";
 import {
   db,
   generateId,
+  type LocalAttachment,
   type LocalConversation,
   type LocalMessage,
 } from "./index";
@@ -18,15 +19,39 @@ function toApiConversation(local: LocalConversation): Conversation {
   };
 }
 
-function toApiMessage(local: LocalMessage): Message {
+function toApiMessage(
+  local: LocalMessage,
+  attachments: LocalAttachment[] = [],
+): Message {
   return {
     id: local.id,
     role: local.role,
     content: local.content,
     timestamp: local.timestamp,
     isError: local.isError,
+    ...(attachments.length
+      ? { attachments: attachments.map(toMessageAttachment) }
+      : {}),
   };
 }
+
+function toMessageAttachment(local: LocalAttachment): MessageAttachment {
+  return {
+    id: local.id,
+    kind: local.kind,
+    name: local.name,
+    ...(local.kind === "image" && local.data
+      ? { src: `data:${local.mediaType};base64,${local.data}` }
+      : {}),
+    ...(local.detail ? { detail: local.detail } : {}),
+  };
+}
+
+/** An attachment to keep with a message, before it has ids */
+export type NewAttachment = Omit<
+  LocalAttachment,
+  "id" | "messageId" | "conversationId"
+>;
 
 // Conversation operations
 export async function getConversations(
@@ -90,28 +115,47 @@ export async function updateConversationTitle(
   });
 }
 
+/** Delete a conversation with its messages and everything sent with them */
 export async function deleteConversation(id: string): Promise<void> {
-  await db.transaction("rw", [db.conversations, db.messages], async () => {
-    await db.messages.where("conversationId").equals(id).delete();
-    await db.conversations.delete(id);
-  });
+  await db.transaction(
+    "rw",
+    [db.conversations, db.messages, db.attachments],
+    async () => {
+      await db.attachments.where("conversationId").equals(id).delete();
+      await db.messages.where("conversationId").equals(id).delete();
+      await db.conversations.delete(id);
+    },
+  );
 }
 
 // Message operations
 export async function getMessages(conversationId: string): Promise<Message[]> {
-  const messages = await db.messages
-    .where("conversationId")
-    .equals(conversationId)
-    .sortBy("timestamp");
+  const [messages, attachments] = await Promise.all([
+    db.messages
+      .where("conversationId")
+      .equals(conversationId)
+      .sortBy("timestamp"),
+    db.attachments.where("conversationId").equals(conversationId).toArray(),
+  ]);
+  const byMessage = new Map<string, LocalAttachment[]>();
 
-  return messages.map(toApiMessage);
+  for (const attachment of attachments) {
+    byMessage.set(attachment.messageId, [
+      ...(byMessage.get(attachment.messageId) ?? []),
+      attachment,
+    ]);
+  }
+
+  return messages.map((message) =>
+    toApiMessage(message, byMessage.get(message.id)),
+  );
 }
 
 export async function addMessage(
   conversationId: string,
   role: "user" | "assistant" | "system",
   content: string,
-  options?: { isError?: boolean },
+  options?: { isError?: boolean; attachments?: NewAttachment[] },
 ): Promise<Message> {
   const now = Date.now();
   const message: LocalMessage = {
@@ -123,20 +167,40 @@ export async function addMessage(
     isError: options?.isError,
   };
 
-  await db.transaction("rw", [db.conversations, db.messages], async () => {
-    await db.messages.add(message);
-    // Update conversation timestamp
-    await db.conversations.update(conversationId, { updatedAt: now });
-  });
+  // Attachments are kept with the message they were sent with, in the same
+  // write, so a message never shows without them
+  const attachments: LocalAttachment[] = (options?.attachments ?? []).map(
+    (attachment) => ({
+      ...attachment,
+      id: generateId(),
+      messageId: message.id,
+      conversationId,
+    }),
+  );
+
+  await db.transaction(
+    "rw",
+    [db.conversations, db.messages, db.attachments],
+    async () => {
+      await db.messages.add(message);
+      if (attachments.length) await db.attachments.bulkAdd(attachments);
+      // Update conversation timestamp
+      await db.conversations.update(conversationId, { updatedAt: now });
+    },
+  );
 
   // Auto-title conversation based on first user message
   const conv = await db.conversations.get(conversationId);
-  if (conv?.title.startsWith("New conversation") && role === "user") {
+  if (
+    conv?.title.startsWith("New conversation") &&
+    role === "user" &&
+    content.trim()
+  ) {
     const title = content.slice(0, 50) + (content.length > 50 ? "..." : "");
     await db.conversations.update(conversationId, { title });
   }
 
-  return toApiMessage(message);
+  return toApiMessage(message, attachments);
 }
 
 export async function getMessageCount(conversationId: string): Promise<number> {
@@ -144,8 +208,13 @@ export async function getMessageCount(conversationId: string): Promise<number> {
 }
 
 export async function clearAllData(): Promise<void> {
-  await db.transaction("rw", [db.conversations, db.messages], async () => {
-    await db.conversations.clear();
-    await db.messages.clear();
-  });
+  await db.transaction(
+    "rw",
+    [db.conversations, db.messages, db.attachments],
+    async () => {
+      await db.conversations.clear();
+      await db.messages.clear();
+      await db.attachments.clear();
+    },
+  );
 }

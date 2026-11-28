@@ -25,10 +25,31 @@ export interface LocalMessage {
   isError?: boolean;
 }
 
+/**
+ * Something sent with a message, kept with its conversation on this device
+ * and deleted with it: an image as it went to the assistant (screened, its
+ * metadata removed), or a file's name and the text read from it
+ */
+export interface LocalAttachment {
+  id: string;
+  messageId: string;
+  conversationId: string;
+  kind: "image" | "file";
+  name: string;
+  mediaType: string;
+  /** An image's bytes, base64 */
+  data?: string;
+  /** A file's text, as the assistant read it */
+  text?: string;
+  /** A file's kind: PDF, text, Markdown, or CSV */
+  detail?: string;
+}
+
 // Database class
 class BeaconDatabase extends Dexie {
   conversations!: EntityTable<LocalConversation, "id">;
   messages!: EntityTable<LocalMessage, "id">;
+  attachments!: EntityTable<LocalAttachment, "id">;
 
   constructor() {
     super("beacon");
@@ -36,6 +57,13 @@ class BeaconDatabase extends Dexie {
     this.version(1).stores({
       conversations: "id, personaId, updatedAt",
       messages: "id, conversationId, timestamp",
+    });
+
+    // Attachments live with their conversation, so deleting it deletes them
+    this.version(2).stores({
+      conversations: "id, personaId, updatedAt",
+      messages: "id, conversationId, timestamp",
+      attachments: "id, messageId, conversationId",
     });
   }
 }

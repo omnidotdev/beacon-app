@@ -75,11 +75,13 @@ function SettingsPage() {
     try {
       const conversations = await db.conversations.toArray();
       const messages = await db.messages.toArray();
+      const attachments = await db.attachments.toArray();
 
       const data = {
         exportedAt: new Date().toISOString(),
         conversations,
         messages,
+        attachments,
       };
 
       const blob = new Blob([JSON.stringify(data, null, 2)], {
@@ -341,7 +343,8 @@ function SettingsPage() {
 
           <SettingsSection title="Data">
             <p className="mb-4 text-sm text-muted-foreground">
-              Conversations are stored locally on your device
+              Conversations, and the images and files attached to them, are
+              stored locally on your device. Clearing chats deletes them too
             </p>
             <div className="flex gap-3">
               <button

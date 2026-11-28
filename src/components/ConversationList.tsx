@@ -1,3 +1,4 @@
+import { ConfirmDialog } from "@omnidotdev/thornberry/confirm-dialog";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -18,6 +19,12 @@ function ConversationList({ onNavigate }: ConversationListProps) {
   const navigate = useNavigate();
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  // The conversation waiting on delete confirmation: deleting it also deletes
+  // everything attached to it, and cannot be undone
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   const [editValue, setEditValue] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -160,16 +167,12 @@ function ConversationList({ onNavigate }: ConversationListProps) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          const wasActive = activeId === conversation.id;
-                          deleteConversation.mutate(conversation.id, {
-                            onSuccess: () => {
-                              if (wasActive) {
-                                navigate({ to: "/chat", search: {} });
-                              }
-                            },
-                          });
-                        }}
+                        onClick={() =>
+                          setPendingDelete({
+                            id: conversation.id,
+                            title: conversation.title,
+                          })
+                        }
                         className="mr-1 rounded p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-red-500/10 hover:text-red-400 group-hover:opacity-100"
                         title="Delete conversation"
                       >
@@ -183,6 +186,29 @@ function ConversationList({ onNavigate }: ConversationListProps) {
           </div>
         </div>
       ))}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title={`Delete "${pendingDelete?.title ?? "conversation"}"?`}
+        description="This deletes the conversation and the images and files attached to it. It cannot be undone."
+        confirmLabel="Delete"
+        isPending={deleteConversation.isPending}
+        pendingLabel="Deleting..."
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          const wasActive = activeId === pendingDelete.id;
+          deleteConversation.mutate(pendingDelete.id, {
+            onSuccess: () => {
+              setPendingDelete(null);
+              if (wasActive) {
+                navigate({ to: "/chat", search: {} });
+              }
+            },
+          });
+        }}
+      />
     </div>
   );
 }

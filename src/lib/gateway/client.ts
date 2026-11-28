@@ -14,6 +14,7 @@ import type {
   MarketplacePersona,
   MarketplacePersonaListResponse,
   Message,
+  OutgoingAttachments,
   PersonaInfo,
   PersonaListResponse,
   ProvidersResponse,
@@ -42,6 +43,9 @@ interface WsIncoming {
   content?: string;
   persona_id?: string;
   model_override?: string;
+  images?: { media_type: string; data: string; name?: string }[];
+  documents?: OutgoingAttachments["documents"];
+  attachment_receipt?: string;
 }
 
 interface WsOutgoing {
@@ -524,6 +528,7 @@ function createGatewayClient(
         output: string,
         isError: boolean,
       ) => void,
+      attachments?: OutgoingAttachments,
     ): Promise<void> {
       /** Wait for the gateway auth handshake ("connected" or "error") */
       function waitForAuth(): Promise<boolean> {
@@ -616,6 +621,16 @@ function createGatewayClient(
         content,
         persona_id: personaId,
         model_override: modelOverride,
+        // Checked and signed by the app's server before sending
+        ...(attachments && {
+          images: attachments.images.map((image) => ({
+            media_type: image.mediaType,
+            data: image.data,
+            name: image.name,
+          })),
+          documents: attachments.documents,
+          attachment_receipt: attachments.receipt,
+        }),
       });
     },
 

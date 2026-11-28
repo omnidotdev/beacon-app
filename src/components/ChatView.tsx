@@ -3,6 +3,8 @@ import type {
   ChatMessage as ThreadMessage,
 } from "@omnidotdev/thornberry/ai-chat-thread";
 import { AiChatThread } from "@omnidotdev/thornberry/ai-chat-thread";
+import type { ComposerAttachment } from "@omnidotdev/thornberry/attachment-composer";
+import { useAttachments } from "@omnidotdev/thornberry/attachment-composer";
 import { Link, useRouteContext } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -26,6 +28,7 @@ import { examplePromptsFor } from "@/lib/chat/examplePrompts";
 import { ACCOUNT_URL, BASE_URL } from "@/lib/config/env.config";
 import type { BillingNoticeKind } from "@/lib/gateway/chatErrorCode";
 import { NO_PERSONA_ID } from "@/lib/persona";
+import { isNative } from "@/lib/platform";
 import buyCreditsUrl from "@/lib/util/buyCreditsUrl";
 import DictationButton, { type DictationIssue } from "./DictationButton";
 import Markdown from "./Markdown";
@@ -41,7 +44,11 @@ interface ChatViewProps {
   messages: ChatMessage[];
   isLoading: boolean;
   isConnected: boolean;
-  onSendMessage: (content: string) => void;
+  /** Send a message with any attachments; a refusal returns its reason */
+  onSendMessage: (
+    content: string,
+    attachments?: ComposerAttachment[],
+  ) => Promise<{ ok: boolean; error?: string }>;
   error?: string | null;
   voiceAvailable?: boolean;
   onVoiceStart?: () => void;
@@ -73,11 +80,23 @@ function toThreadMessages(
         m.role === "assistant" &&
         !!toolCalls &&
         toolCalls.size > 0;
-      // Keep a message if it has content or carries the live tool calls
-      return Boolean(m.content) || toolsHere;
+      // Keep a message if it has content, attachments, or the live tool calls
+      return Boolean(m.content) || Boolean(m.attachments?.length) || toolsHere;
     })
     .map((m, i, kept) => {
       const parts: ChatPart[] = [];
+      // What was sent with a message shows above its text, as it was sent
+      for (const attachment of m.attachments ?? []) {
+        parts.push(
+          attachment.kind === "image" && attachment.src
+            ? { type: "image", src: attachment.src, name: attachment.name }
+            : {
+                type: "file",
+                name: attachment.name,
+                detail: attachment.detail,
+              },
+        );
+      }
       if (m.content) parts.push({ type: "text", text: m.content });
       const isLastKept = i === kept.length - 1;
       if (isLastKept && m.role === "assistant" && toolCalls) {
@@ -113,11 +132,25 @@ function ChatView({
   );
 
   const canSend = isConnected && modelLoaded !== false;
+  // Attachments are checked by the web app's server before sending, so the
+  // desktop app (which talks to its own gateway) has none, and they need an
+  // account to be kept with
+  const canAttach = !isNative() && Boolean(user);
+  const files = useAttachments({ disabled: isLoading || !canSend });
 
-  const handleSend = () => {
-    if (!input.trim() || isLoading || !canSend) return;
-    onSendMessage(input);
+  const handleSend = async () => {
+    const attached = files.attachments;
+    if ((!input.trim() && !attached.length) || isLoading || !canSend) return;
+    const draft = input;
     setInput("");
+    files.clear();
+    const result = await onSendMessage(draft, attached);
+    // A refused attachment keeps the message in the composer to fix and resend
+    if (result && !result.ok && result.error) {
+      setInput((current) => current || draft);
+      files.restore(attached);
+      files.setError(result.error);
+    }
   };
 
   const placeholder = !isConnected
@@ -179,6 +212,8 @@ function ChatView({
           />
         }
         footerHint="Shift+Enter for a new line"
+        attachments={canAttach ? files : undefined}
+        attachTitle="Attach images, PDFs, or text files (up to 3). They are kept with this conversation and deleted with it."
         // Example asks above an empty chat, matched to the persona; a pick drafts
         // it, never sends it, so they show while still connecting (shown only
         // once connected, they pushed the page up when they appeared)
