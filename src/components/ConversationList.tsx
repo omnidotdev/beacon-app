@@ -189,13 +189,21 @@ function ConversationList({ onNavigate }: ConversationListProps) {
       <ConfirmDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
+          if (!open) {
+            setPendingDelete(null);
+            deleteConversation.reset();
+          }
         }}
         title={`Delete "${pendingDelete?.title ?? "conversation"}"?`}
-        description="This deletes the conversation and the images and files attached to it. It cannot be undone."
+        description="This deletes the conversation, its history, and the images and files attached to it. It cannot be undone."
         confirmLabel="Delete"
         isPending={deleteConversation.isPending}
         pendingLabel="Deleting..."
+        error={
+          deleteConversation.isError
+            ? "Couldn't delete this conversation. Try again in a moment."
+            : undefined
+        }
         onConfirm={() => {
           if (!pendingDelete) return;
           const wasActive = activeId === pendingDelete.id;
