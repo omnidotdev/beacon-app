@@ -243,7 +243,10 @@ export interface ApiClient {
   // Conversations (native) / Sessions (web)
   getConversations(): Promise<Conversation[]>;
   createConversation(): Promise<Conversation>;
+  /** Delete a conversation's history on the gateway */
   deleteConversation(conversationId: string): Promise<void>;
+  /** Delete the history of every conversation on the gateway (Clear all chats) */
+  clearConversations?(): Promise<void>;
   getMessages(conversationId: string): Promise<Message[]>;
 
   // Chat

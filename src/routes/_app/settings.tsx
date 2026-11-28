@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { BeaconLogo } from "@/components/Sidebar";
 import SubscriptionSettings from "@/components/SubscriptionSettings";
 import {
+  useApi,
   useConfigureProvider,
   usePersona,
   useProviders,
@@ -64,6 +65,7 @@ function SettingsPage() {
   const { data: providersData, isLoading: providersLoading } = useProviders();
   const [isSigningOut, setIsSigningOut] = useState(false);
 
+  const api = useApi();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -103,16 +105,19 @@ function SettingsPage() {
   const handleClearChats = useCallback(async () => {
     setIsClearing(true);
     try {
+      // The gateway's copy of the history goes first, so a failure leaves
+      // the chats in place to try again
+      await api.clearConversations?.();
       await localDb.clearAllData();
       setShowClearConfirm(false);
       toast.success("All chats cleared");
     } catch (err) {
       console.error("Failed to clear chats:", err);
-      toast.error("Failed to clear chats");
+      toast.error("Couldn't clear your chats. Try again in a moment.");
     } finally {
       setIsClearing(false);
     }
-  }, []);
+  }, [api]);
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
@@ -344,7 +349,8 @@ function SettingsPage() {
           <SettingsSection title="Data">
             <p className="mb-4 text-sm text-muted-foreground">
               Conversations, and the images and files attached to them, are
-              stored locally on your device. Clearing chats deletes them too
+              stored locally on your device. Clearing chats deletes them, and
+              their history on Beacon's servers
             </p>
             <div className="flex gap-3">
               <button

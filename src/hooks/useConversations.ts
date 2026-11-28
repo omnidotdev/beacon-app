@@ -123,10 +123,15 @@ export function useCreateConversation() {
 
 export function useDeleteConversation() {
   const queryClient = useQueryClient();
+  const api = useApi();
 
   return useMutation({
-    mutationFn: (conversationId: string) =>
-      localDb.deleteConversation(conversationId),
+    // The gateway's copy of the history goes first: if it can't be deleted,
+    // the conversation stays so the person can try again
+    mutationFn: async (conversationId: string) => {
+      await api.deleteConversation(conversationId);
+      await localDb.deleteConversation(conversationId);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
     },

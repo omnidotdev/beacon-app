@@ -39,7 +39,8 @@ import { NodeRegistrationService } from "./node";
 
 // WebSocket message types (matching gateway)
 interface WsIncoming {
-  type: "chat" | "ping";
+  type: "chat" | "ping" | "auth";
+  token?: string | null;
   content?: string;
   persona_id?: string;
   model_override?: string;
@@ -272,16 +273,15 @@ function createGatewayClient(
       wsUrl = `${protocol}://${host}/ws/chat/${sessionId}`;
     }
 
-    // Pass JWT token for authenticated sessions (BYOK key resolution, etc)
-    if (accessToken) {
-      const sep = wsUrl.includes("?") ? "&" : "?";
-      wsUrl += `${sep}token=${encodeURIComponent(accessToken)}`;
-    }
-
     ws = new WebSocket(wsUrl);
+    const socket = ws;
 
     ws.onopen = () => {
       console.log("[gateway] WebSocket connected");
+      // The access token goes in the first frame, never in the URL (URLs
+      // land in proxy and server logs). Sent even without a token, so the
+      // gateway does not wait for one
+      socket.send(JSON.stringify({ type: "auth", token: accessToken ?? null }));
       // Don't reset reconnectAttempts here — wait for the "connected"
       // message which confirms the gateway accepted our auth. Otherwise
       // a rejected-then-closed WS resets the counter and loops forever.
@@ -499,10 +499,17 @@ function createGatewayClient(
       };
     },
 
+    // The gateway keeps each conversation's text history; deleting a
+    // conversation (or clearing all chats) deletes it there too
     async deleteConversation(conversationId: string): Promise<void> {
-      await fetchWithAuth(`/api/admin/sessions/${conversationId}`, {
-        method: "DELETE",
-      });
+      await fetchWithAuth(
+        `/api/conversations/${encodeURIComponent(conversationId)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async clearConversations(): Promise<void> {
+      await fetchWithAuth("/api/conversations", { method: "DELETE" });
     },
 
     async getMessages(conversationId: string): Promise<Message[]> {

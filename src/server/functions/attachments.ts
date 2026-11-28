@@ -15,6 +15,26 @@ type PreparedChatAttachments =
   | { ok: true; attachments: OutgoingAttachments }
   | { ok: false; code: string; error: string };
 
+/**
+ * Reading a PDF's text can take around 200 MB for a dense 30-page file, so
+ * PDFs are read one at a time per server: two at once would not fit the
+ * app's memory alongside everything else
+ */
+let pdfQueue: Promise<unknown> = Promise.resolve();
+
+const oneAtATime = <T>(task: () => Promise<T>): Promise<T> => {
+  const run = pdfQueue.then(task, task);
+  pdfQueue = run.catch(() => undefined);
+  return run;
+};
+
+const carriesPdf = (files: unknown): boolean =>
+  Array.isArray(files) &&
+  files.some(
+    (file) =>
+      (file as { mediaType?: unknown } | null)?.mediaType === "application/pdf",
+  );
+
 const UNAVAILABLE = {
   ok: false,
   code: "image_check_unavailable",
@@ -49,15 +69,19 @@ export const prepareChatAttachments = createServerFn({ method: "POST" })
     }
 
     const production = process.env.NODE_ENV === "production";
-    const prepared = await prepareAttachments(data, {
-      seeLess: {
-        url: process.env.SEE_LESS_URL,
-        apiKey: process.env.SEE_LESS_API_KEY,
-      },
-      production,
-      productName: "Beacon",
-      context: `user=${userId}`,
-    });
+    const prepare = () =>
+      prepareAttachments(data, {
+        seeLess: {
+          url: process.env.SEE_LESS_URL,
+          apiKey: process.env.SEE_LESS_API_KEY,
+        },
+        production,
+        productName: "Beacon",
+        context: `user=${userId}`,
+      });
+    const prepared = await (carriesPdf(data.files)
+      ? oneAtATime(prepare)
+      : prepare());
 
     if (!prepared.ok) {
       return { ok: false, code: prepared.code, error: prepared.error };
