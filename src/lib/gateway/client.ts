@@ -103,6 +103,13 @@ function createGatewayClient(
   let streamingContent = "";
   // Resolvers for code awaiting the gateway auth handshake result
   let authWaiters: ((ok: boolean) => void)[] = [];
+  // A conversation the gateway refused to open (for example over the plan's
+  // conversation cap), kept so the next send reports why instead of retrying
+  let refusedSession: {
+    sessionId: string;
+    message: string;
+    code: string;
+  } | null = null;
   let nodeService: NodeRegistrationService | null = null;
   const messageCallbacks: Map<
     string,
@@ -248,6 +255,9 @@ function createGatewayClient(
     // Already connected to this session
     if (ws?.readyState === WebSocket.OPEN && sessionId === sid) return;
 
+    // A fresh attempt may succeed now (a conversation may have been deleted)
+    refusedSession = null;
+
     // Different session — close the old connection first
     if (ws) {
       failPendingCallbacks("Session changed");
@@ -311,8 +321,13 @@ function createGatewayClient(
         wasAuthenticated ? "Connection lost" : "Authentication failed",
       );
 
-      // Attempt reconnection with a fresh token
-      if (reconnectAttempts < maxReconnectAttempts && sessionId) {
+      // Attempt reconnection with a fresh token, unless the gateway refused
+      // this conversation outright
+      if (
+        reconnectAttempts < maxReconnectAttempts &&
+        sessionId &&
+        refusedSession?.sessionId !== sessionId
+      ) {
         const currentSessionId = sessionId;
         reconnectAttempts++;
         setTimeout(async () => {
@@ -391,6 +406,13 @@ function createGatewayClient(
           for (const resolve of authWaiters) resolve(false);
           authWaiters = [];
         } else {
+          if (messageCallbacks.size === 0 && msg.code && sessionId) {
+            refusedSession = {
+              sessionId,
+              message: msg.message || "Unknown error",
+              code: msg.code,
+            };
+          }
           for (const cb of messageCallbacks.values()) {
             cb.onError?.(msg.message || "Unknown error", msg.code);
           }
@@ -605,6 +627,12 @@ function createGatewayClient(
           onError?.("Authentication failed. Please sign in again.");
           return;
         }
+      }
+
+      // The gateway already refused this conversation on connect
+      if (refusedSession?.sessionId === conversationId) {
+        onError?.(refusedSession.message, refusedSession.code);
+        return;
       }
 
       // Register callbacks

@@ -330,7 +330,7 @@ function AddCardLink({
 }
 
 /**
- * Out-of-credits, paid-access, sign-in-again, or temporarily-unavailable
+ * Out-of-credits, paid-access, sign-in-again, conversation-limit, or temporarily-unavailable
  * notice for a failed send. Beacon spends the personal workspace's credits, so
  * Buy credits, Add a card, and Upgrade target it
  */
@@ -364,6 +364,29 @@ function BillingNotice({ kind }: { kind: BillingNoticeKind }) {
           <LogIn size={14} />
           Sign in
         </button>
+      </p>
+    );
+  }
+
+  // A new conversation would go past the plan's conversation cap
+  if (kind === "conversations_limit") {
+    const upgradeUrl = upgradePlanUrl(ACCOUNT_URL, BASE_URL, {
+      plan: "pro",
+      interval: "month",
+      workspace,
+      loginHint,
+    });
+
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-amber-400 text-sm">
+        Your plan's conversation limit is reached. Delete a conversation or
+        upgrade to start a new one.
+        {upgradeUrl && (
+          <a href={upgradeUrl} className={NOTICE_LINK}>
+            <CreditCard size={14} />
+            Upgrade
+          </a>
+        )}
       </p>
     );
   }

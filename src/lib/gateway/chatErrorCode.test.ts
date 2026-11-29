@@ -18,6 +18,10 @@ describe("getChatErrorKind", () => {
     expect(getChatErrorKind("ai_unavailable")).toBe("ai_unavailable");
   });
 
+  it("maps the gateway conversation cap code", () => {
+    expect(getChatErrorKind("conversations_limit")).toBe("conversations_limit");
+  });
+
   it("treats any other or missing code as a generic error", () => {
     expect(getChatErrorKind("agent_error")).toBe("other");
     expect(getChatErrorKind("provision_failed")).toBe("other");
