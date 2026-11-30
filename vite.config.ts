@@ -1,3 +1,4 @@
+import { appBuildId } from "@omnidotdev/thornberry/app-update-vite";
 import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
 import { nitroV2Plugin } from "@tanstack/nitro-v2-vite-plugin";
@@ -18,6 +19,8 @@ export default defineConfig(({ command }) => ({
   plugins: [
     // TanStack Start must be first to ensure SSR utils are bundled correctly
     !isTauri && tanstackStart(),
+    // Build id an open tab compares with the deployed one (AppUpdateNotice)
+    appBuildId(),
     devtools(),
     // Use mkcert in development for HTTPS
     command === "serve" && !isTauri && mkcert(),

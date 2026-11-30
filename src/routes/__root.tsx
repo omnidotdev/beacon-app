@@ -2,6 +2,7 @@ import outfit400 from "@fontsource/outfit/files/outfit-latin-400-normal.woff2?ur
 import outfit500 from "@fontsource/outfit/files/outfit-latin-500-normal.woff2?url";
 import outfit600 from "@fontsource/outfit/files/outfit-latin-600-normal.woff2?url";
 import { useSessionRefresh } from "@omnidotdev/providers/react";
+import { AppUpdateNotice } from "@omnidotdev/thornberry/app-update";
 import { TanStackDevtools } from "@tanstack/react-devtools";
 import type { QueryClient } from "@tanstack/react-query";
 import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
@@ -167,6 +168,11 @@ function RootDocument({ children }: PropsWithChildren) {
         <CommandPalette />
         {children}
         <Toaster position="bottom-center" richColors />
+        {/* Pick up a new deploy in a tab left open across it */}
+        <AppUpdateNotice
+          product="Beacon"
+          build={import.meta.env.VITE_BUILD_ID}
+        />
 
         {isDevEnv && (
           <TanStackDevtools
