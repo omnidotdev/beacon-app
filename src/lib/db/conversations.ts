@@ -203,6 +203,19 @@ export async function addMessage(
   return toApiMessage(message, attachments);
 }
 
+/**
+ * Remove messages and what was kept with them, such as a failed reply and the
+ * message it answered before that message is sent again
+ * @param ids - Message ids to remove
+ */
+export async function deleteMessages(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  await db.transaction("rw", [db.messages, db.attachments], async () => {
+    await db.attachments.where("messageId").anyOf(ids).delete();
+    await db.messages.bulkDelete(ids);
+  });
+}
+
 export async function getMessageCount(conversationId: string): Promise<number> {
   return db.messages.where("conversationId").equals(conversationId).count();
 }

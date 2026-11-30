@@ -13,6 +13,7 @@ import {
   Gift,
   KeyRound,
   LogIn,
+  RotateCcw,
   Settings,
   User,
 } from "lucide-react";
@@ -59,6 +60,8 @@ interface ChatViewProps {
   toolCalls?: Map<string, ToolCallState>;
   /** Billing-related gateway failure from the last send */
   billingNotice?: BillingNoticeKind | null;
+  /** Send the last message again after its reply failed */
+  onRetry?: () => void;
 }
 
 /**
@@ -125,6 +128,7 @@ function ChatView({
   modelLoaded,
   toolCalls,
   billingNotice,
+  onRetry,
 }: ChatViewProps) {
   const [input, setInput] = useState("");
   const [dictationIssue, setDictationIssue] = useState<DictationIssue | null>(
@@ -185,6 +189,8 @@ function ChatView({
             <DictationNotice issue={dictationIssue} />
           ) : error ? (
             <ErrorNotice error={error} />
+          ) : onRetry ? (
+            <RetryNotice onRetry={onRetry} />
           ) : undefined
         }
         renderAvatar={(message) =>
@@ -486,6 +492,23 @@ function DictationNotice({ issue }: { issue: DictationIssue }) {
   }
 
   return <BillingNotice kind={issue} />;
+}
+
+/** Offer to send the last message again after its reply failed */
+function RetryNotice({ onRetry }: { onRetry: () => void }) {
+  return (
+    <p className="flex items-center gap-2 text-amber-400 text-sm">
+      That reply didn't come through.
+      <button
+        type="button"
+        onClick={onRetry}
+        className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+      >
+        <RotateCcw size={14} />
+        Retry
+      </button>
+    </p>
+  );
 }
 
 function ErrorNotice({ error }: { error: string }) {

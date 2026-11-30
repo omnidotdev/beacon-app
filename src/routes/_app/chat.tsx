@@ -81,6 +81,7 @@ function ChatPage() {
     toolCalls,
     billingNotice,
     sendMessage,
+    retry,
     clearMessages,
   } = useChat({
     conversationId,
@@ -197,6 +198,7 @@ function ChatPage() {
         toolCalls={toolCalls}
         billingNotice={billingNotice}
         onSendMessage={handleSendMessage}
+        onRetry={retry}
         error={error}
         voiceAvailable={status?.voice_available}
         onVoiceStart={handleVoiceStart}
