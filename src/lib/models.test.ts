@@ -58,6 +58,20 @@ describe("getAvailableModels", () => {
   });
 });
 
+describe("BYOK models", () => {
+  it("offers no retired model ids", () => {
+    const grouped = getAvailableModels(["anthropic", "openai"], undefined);
+    const ids = Object.values(grouped)
+      .flat()
+      .map((m) => m.id);
+    for (const retired of ["claude-sonnet-4-5-20250929", "o3-mini"]) {
+      expect(ids).not.toContain(retired);
+    }
+    expect(ids).toContain("claude-sonnet-5-5");
+    expect(ids).toContain("gpt-5.6-sol");
+  });
+});
+
 describe("getDefaultModelId", () => {
   it("is the gateway-marked default for the user's plan", () => {
     expect(

@@ -10,17 +10,16 @@ interface ModelOption {
  * Curated models for the user's own provider keys (BYOK). Managed (Omni
  * credits) models are not listed here: the Synapse gateway serves Beacon's
  * managed model list, its order, and the default
+ *
+ * Retired models are replaced with their documented successors:
+ * https://platform.claude.com/docs/en/about-claude/model-deprecations and
+ * https://developers.openai.com/api/docs/deprecations
  */
 const BYOK_MODELS: ModelOption[] = [
   // Anthropic (BYOK)
   { id: "claude-opus-5-5", name: "Opus 5.5", provider: "anthropic" },
   { id: "claude-sonnet-5-5", name: "Sonnet 5.5", provider: "anthropic" },
   { id: "claude-haiku-5-5", name: "Haiku 5.5", provider: "anthropic" },
-  {
-    id: "claude-sonnet-4-5-20250929",
-    name: "Sonnet 4.5",
-    provider: "anthropic",
-  },
   { id: "claude-opus-4-6", name: "Opus 4.6", provider: "anthropic" },
   {
     id: "claude-haiku-4-5-20251001",
@@ -30,7 +29,8 @@ const BYOK_MODELS: ModelOption[] = [
   // OpenAI (BYOK)
   { id: "gpt-4o", name: "GPT-4o", provider: "openai" },
   { id: "gpt-4o-mini", name: "GPT-4o Mini", provider: "openai" },
-  { id: "o3-mini", name: "o3-mini", provider: "openai" },
+  // Replaces the retired `o3-mini`
+  { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", provider: "openai" },
 ];
 
 const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
