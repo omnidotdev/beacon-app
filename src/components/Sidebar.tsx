@@ -205,7 +205,7 @@ function Sidebar({
           onClick={handleNavClick}
           className="flex items-center gap-2.5 transition-all hover:drop-shadow-[0_0_8px_var(--color-primary)] active:scale-95"
         >
-          <BeaconLogo className="h-10 w-10 text-primary" />
+          <BeaconLogo className="h-10 w-10" />
           <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-shimmer">
             Early Access
           </span>
@@ -687,43 +687,12 @@ function PersonaAvatar({ name, avatar, size = "md" }: PersonaAvatarProps) {
   );
 }
 
+/**
+ * Beacon's mark, the synced catalog logo (`bun brand:sync`). Decorative: every
+ * placement sits beside a name or inside a labeled control
+ */
 function BeaconLogo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 100 100" fill="none" className={className}>
-      {/* Back base edges: left → back → right */}
-      <path
-        d="M20 62 L50 50 L80 62"
-        stroke="currentColor"
-        strokeWidth="5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Apex to left and right */}
-      <path
-        d="M50 20 L20 62 M50 20 L80 62"
-        stroke="currentColor"
-        strokeWidth="5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Front base edges: left → front → right */}
-      <path
-        d="M20 62 L50 74 L80 62"
-        stroke="currentColor"
-        strokeWidth="5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Vertical: apex → front */}
-      <path
-        d="M50 20 L50 74"
-        stroke="currentColor"
-        strokeWidth="5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+  return <img src="/brand/mark.svg" alt="" aria-hidden className={className} />;
 }
 
 export { BeaconLogo };

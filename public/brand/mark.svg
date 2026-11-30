@@ -1,4 +1,4 @@
-<svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="11.48 7.68 77.05 77.05" fill="none" role="img" aria-label="Beacon">
   <!-- Outer: front → left → apex → right → front (closed, wide angles at all vertices) -->
   <path d="M50 74 L20 62 L50 20 L80 62 Z" stroke="#f97316" stroke-width="5" stroke-linejoin="miter" />
   <!-- Inner: left → back → right -->

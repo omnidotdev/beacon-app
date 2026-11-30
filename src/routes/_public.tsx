@@ -88,7 +88,7 @@ function PublicLayout() {
         >
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
             <a href="/" className="flex items-center gap-2">
-              <BeaconLogo className="h-8 w-8 text-primary" />
+              <BeaconLogo className="h-8 w-8" />
               <span className="font-bold text-xl tracking-tight text-text">
                 {app.name}
               </span>
@@ -216,7 +216,7 @@ function PublicLayout() {
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
           <div className="flex flex-col items-center justify-between gap-6 md:flex-row">
             <div className="flex items-center gap-2">
-              <BeaconLogo className="h-5 w-5 text-muted-foreground opacity-60" />
+              <BeaconLogo className="h-5 w-5 opacity-60 grayscale" />
               <span className="text-muted-foreground text-sm">
                 Built by{" "}
                 <a

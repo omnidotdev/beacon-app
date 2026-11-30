@@ -11,7 +11,7 @@ import app from "@/lib/config/app.config";
 const NotFound = () => (
   <NotFoundPage
     appName={app.name}
-    appLogo={<BeaconLogo className="h-7 w-7 text-primary" />}
+    appLogo={<BeaconLogo className="h-7 w-7" />}
   />
 );
 

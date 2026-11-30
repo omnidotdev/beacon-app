@@ -45,6 +45,18 @@ bun ios:dev
 
 On the cloud deployment, Beacon bills the signed-in user's personal workspace, like every Omni product bills a workspace. Managed AI usage is metered by the Synapse gateway and charged against that workspace's AI credit balance (held in Aether, 1 credit = $0.01), and its plan sets Beacon's entitlements. Settings shows the personal workspace's plan and balance, read from beacon-gateway (`GET /api/billing/plan`) so it matches what the gateway enforces, with a Buy credits action; when the balance is empty, chat shows an out-of-credits notice. While Aether's card-verified free AI credits offer is live (`GET /card-verification/offer`, read through a server function), out-of-credits and paid-access notices, and Settings for a free workspace out of credits, also show "Add a card to unlock N free AI credits a month", linking to the account hub's AI tab for the personal workspace. A session that names no personal workspace is asked to sign in again (`reauth_required`), since Beacon never bills the user instead. Plans, entitlements, and prices use Beacon's own Aether app (`beacon`), which is fixed in code. Plans and credits are bought and managed on the Omni account hub (`VITE_ACCOUNT_URL`): Upgrade, Manage subscription, and Buy credits open the hub for the personal workspace, which runs checkout or the billing portal and returns to Settings. `VITE_BILLING_URL` (baked in `.env.production`) supplies the prices behind the Upgrade action.
 
+## Brand Kit
+
+The product logo, favicons, and app icons come from the Omni product catalog (omni-api owns every product logo), not from hand-kept files. `bun brand:sync` pulls the kit for the `productId` in `src/lib/config/app.config.ts` into `public/brand/` (and copies the favicon to `public/favicon.ico`). The output is committed, so builds never depend on the network.
+
+Native app icons in `src-tauri/icons` are separate and not synced. Run it whenever the logo changes in the catalog, then commit `public/brand/` and `public/favicon.ico`:
+
+```sh
+bun brand:sync
+```
+
+It skips the download when the committed kit is already current. An unknown product or a network failure prints a warning and exits successfully, leaving the committed kit in place.
+
 ## Building
 
 ```bash
