@@ -98,24 +98,14 @@ export const Route = createRootRouteWithContext<RouterContext>()({
           type: "font/woff2",
           crossOrigin: "anonymous" as const,
         })),
-        {
-          rel: "icon",
-          type: "image/png",
-          sizes: "32x32",
-          href: "/favicon-32x32.png",
-        },
-        {
-          rel: "icon",
-          type: "image/png",
-          sizes: "16x16",
-          href: "/favicon-16x16.png",
-        },
+        // Icons come from the synced catalog brand kit (`bun brand:sync`)
+        { rel: "icon", type: "image/svg+xml", href: "/brand/mark.svg" },
         // .ico fallback for surfaces that don't read SVG favicons (link previews, iMessage)
-        { rel: "icon", href: "/favicon.ico", sizes: "any" },
+        { rel: "icon", href: "/brand/favicon.ico", sizes: "any" },
         {
           rel: "apple-touch-icon",
           sizes: "180x180",
-          href: "/apple-touch-icon.png",
+          href: "/brand/apple-touch-icon.png",
         },
         ...links,
       ],
