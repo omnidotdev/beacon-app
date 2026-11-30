@@ -5,6 +5,8 @@ import type { ChatMessage, Message, OutgoingAttachments } from "@/lib/api";
 import * as localDb from "@/lib/db/conversations";
 import getChatErrorKind, {
   type BillingNoticeKind,
+  canRetryChatError,
+  EMPTY_REPLY_MESSAGE,
 } from "@/lib/gateway/chatErrorCode";
 import { NO_PERSONA_ID } from "@/lib/persona";
 import { isNative } from "@/lib/platform";
@@ -26,6 +28,15 @@ let syncedPersonaId: string | null = null;
 /** Mark a persona as synced with the gateway (call after a successful switch) */
 export function markPersonaSynced(personaId: string) {
   syncedPersonaId = personaId;
+}
+
+/** A send whose reply failed, kept so it can be retried as it was sent */
+interface FailedSend {
+  conversationId: string;
+  content: string;
+  attached: ComposerAttachment[];
+  /** The sent message and the failed reply, replaced when retried */
+  messageIds: string[];
 }
 
 interface UseChatOptions {
@@ -59,6 +70,8 @@ export function useChat({
   const [billingNotice, setBillingNotice] = useState<BillingNoticeKind | null>(
     null,
   );
+  // The last send whose reply failed or came back empty, offered a Retry
+  const [failedSend, setFailedSend] = useState<FailedSend | null>(null);
 
   // Track active conversation for event filtering
   useEffect(() => {
@@ -116,6 +129,7 @@ export function useChat({
       if ((!content.trim() && !attached.length) || isLoading) {
         return { ok: false };
       }
+      setFailedSend(null);
 
       let outgoing: OutgoingAttachments | undefined;
       let kept: localDb.NewAttachment[] = [];
@@ -213,9 +227,34 @@ export function useChat({
       }
 
       // Save user message to local DB, with what was sent with it
-      await localDb.addMessage(targetConversation, "user", content.trim(), {
-        attachments: kept,
-      });
+      const sent = await localDb.addMessage(
+        targetConversation,
+        "user",
+        content.trim(),
+        { attachments: kept },
+      );
+
+      // Show a failed reply in the conversation and offer to retry the send
+      const failReply = async (error: string, retryable: boolean) => {
+        if (!targetConversation) {
+          onError?.(error);
+          return;
+        }
+        const failed = await localDb.addMessage(
+          targetConversation,
+          "assistant",
+          error,
+          { isError: true },
+        );
+        if (retryable) {
+          setFailedSend({
+            conversationId: targetConversation,
+            content,
+            attached,
+            messageIds: [sent.id, failed.id],
+          });
+        }
+      };
 
       // Add placeholder for streaming assistant response
       const assistantMessage: ChatMessage = {
@@ -260,9 +299,12 @@ export function useChat({
           setToolCalls(new Map());
           setBillingNotice(null);
 
-          // Save assistant message to local DB
+          // Save assistant message to local DB. A reply with nothing in it
+          // is shown as a failed reply to retry, never dropped silently
           const finalContent = message.content || streamingContentRef.current;
-          if (finalContent && targetConversation) {
+          if (!finalContent.trim()) {
+            await failReply(EMPTY_REPLY_MESSAGE, true);
+          } else if (targetConversation) {
             await localDb.addMessage(
               targetConversation,
               "assistant",
@@ -284,13 +326,7 @@ export function useChat({
           setIsLoading(false);
           setStreamingMessage(null);
           setToolCalls(new Map());
-          if (targetConversation) {
-            await localDb.addMessage(targetConversation, "assistant", error, {
-              isError: true,
-            });
-          } else {
-            onError?.(error);
-          }
+          await failReply(error, canRetryChatError(code));
           streamingContentRef.current = "";
         },
         // Pass NO_PERSONA_ID through so the gateway skips the system prompt
@@ -330,6 +366,23 @@ export function useChat({
     [conversationId, personaId, isLoading, api, onError, onConversationCreated],
   );
 
+  // A Retry belongs to the conversation it failed in
+  const retryable =
+    failedSend && failedSend.conversationId === conversationId && !isLoading
+      ? failedSend
+      : null;
+
+  /**
+   * Send the failed message again as it was sent, replacing it and its
+   * failed reply so the conversation shows it once
+   */
+  const retry = useCallback(async () => {
+    if (!retryable) return;
+    setFailedSend(null);
+    await localDb.deleteMessages(retryable.messageIds);
+    await sendMessage(retryable.content, retryable.attached);
+  }, [retryable, sendMessage]);
+
   const clearMessages = useCallback(() => {
     setStreamingMessage(null);
   }, []);
@@ -341,6 +394,7 @@ export function useChat({
     toolCalls,
     billingNotice,
     sendMessage,
+    retry: retryable ? retry : undefined,
     clearMessages,
   };
 }

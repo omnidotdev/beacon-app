@@ -32,4 +32,19 @@ const getChatErrorKind = (code: string | undefined): ChatErrorKind => {
   return "other";
 };
 
+/** Plain copy for a reply that came back with nothing in it */
+export const EMPTY_REPLY_MESSAGE =
+  "Beacon couldn't finish that reply. Please try again.";
+
+/**
+ * Whether a failed reply can be retried as it was sent. A billing notice
+ * (out of credits, paid access, sign in again, unavailable, conversation cap)
+ * carries its own next step instead; anything else, such as a reply that came
+ * back empty or broke off, is offered a Retry
+ * @param code - Error `code` from the gateway, if any
+ * @returns Whether to offer a Retry
+ */
+export const canRetryChatError = (code: string | undefined): boolean =>
+  getChatErrorKind(code) === "other";
+
 export default getChatErrorKind;
