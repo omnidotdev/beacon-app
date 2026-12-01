@@ -194,7 +194,7 @@ function Sidebar({
 
   return (
     <aside
-      className={`flex w-72 flex-col rounded-none border-r border-border bg-background max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-50 max-md:w-full max-md:overflow-y-auto max-md:shadow-2xl max-md:transition-transform max-md:duration-300 max-md:ease-out ${
+      className={`flex w-72 flex-col overflow-y-auto overscroll-contain rounded-none border-r border-border bg-background max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-50 max-md:w-full max-md:shadow-2xl max-md:transition-transform max-md:duration-300 max-md:ease-out ${
         isOpen ? "max-md:translate-x-0" : "max-md:translate-x-full"
       } ${isCollapsed ? "md:hidden" : ""}`}
     >
@@ -418,7 +418,7 @@ function Sidebar({
             <Plus size={14} />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
+        <div className="min-h-0 flex-1 overflow-auto overscroll-contain px-2 pb-2">
           <ConversationList onNavigate={handleNavClick} />
         </div>
       </div>
