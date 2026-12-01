@@ -106,18 +106,21 @@ function DashboardHome() {
         </div>
       </section>
 
-      {/* Model info */}
+      {/* Plain readiness, the model itself lives in Settings */}
       {status?.model && (
         <section className="mt-10">
           <h2 className="mb-4 text-sm font-medium uppercase tracking-wider text-muted-foreground/60">
-            Current Model
+            Status
           </h2>
           <div className="glass-panel inline-flex items-center gap-3 rounded-xl px-4 py-3">
             <div className="h-2 w-2 rounded-full bg-primary glow-primary" />
             <div>
-              <p className="text-sm font-medium text-text">{status.model.id}</p>
+              <p className="text-sm font-medium text-text">Ready to chat</p>
               <p className="text-xs text-muted-foreground">
-                Provider: {status.model.provider}
+                Change the model your chats use in{" "}
+                <Link to="/settings" className="text-primary hover:underline">
+                  Settings
+                </Link>
               </p>
             </div>
           </div>

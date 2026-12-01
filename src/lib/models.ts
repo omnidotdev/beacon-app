@@ -128,7 +128,6 @@ function getModelName(modelId: string, grouped: GroupedModels): string {
   );
 }
 
-export type { ModelOption };
 export {
   getAvailableModels,
   getDefaultModelId,

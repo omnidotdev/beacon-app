@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import DefaultModelSetting from "@/components/DefaultModelSetting";
 import { BeaconLogo } from "@/components/Sidebar";
 import SubscriptionSettings from "@/components/SubscriptionSettings";
 import {
@@ -234,7 +235,7 @@ function SettingsPage() {
             </div>
           </SettingsSection>
 
-          <SettingsSection title="AI Providers">
+          <SettingsSection id="ai-providers" title="AI Providers">
             <div className="space-y-4">
               {providersLoading ? (
                 <>
@@ -346,6 +347,10 @@ function SettingsPage() {
             </div>
           </SettingsSection>
 
+          <SettingsSection title="Chat">
+            <DefaultModelSetting />
+          </SettingsSection>
+
           <SettingsSection title="Data">
             <p className="mb-4 text-sm text-muted-foreground">
               Conversations, and the images and files attached to them, are
@@ -425,13 +430,14 @@ function SettingsPage() {
 }
 
 interface SettingsSectionProps {
+  id?: string;
   title: string;
   children: React.ReactNode;
 }
 
-function SettingsSection({ title, children }: SettingsSectionProps) {
+function SettingsSection({ id, title, children }: SettingsSectionProps) {
   return (
-    <div className="glass-panel rounded-2xl p-5">
+    <div id={id} className="glass-panel scroll-mt-6 rounded-2xl p-5">
       <h2 className="mb-4 text-xs font-medium uppercase tracking-wider text-muted-foreground/60">
         {title}
       </h2>

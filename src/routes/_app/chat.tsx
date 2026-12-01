@@ -139,7 +139,7 @@ function ChatPage() {
 
       // Check if a provider is configured before sending
       if (!status?.model && !hasConfiguredProvider) {
-        setError("No AI provider configured. Go to Settings to add an API key");
+        setError("Connect an AI provider in Settings to start chatting");
         return { ok: false };
       }
 
