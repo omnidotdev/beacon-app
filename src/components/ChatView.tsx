@@ -42,6 +42,8 @@ interface UserInfo {
 
 interface ChatViewProps {
   messages: ChatMessage[];
+  /** A saved conversation's messages are still loading */
+  messagesLoading?: boolean;
   isLoading: boolean;
   isConnected: boolean;
   /** Send a message with any attachments; a refusal returns its reason */
@@ -117,6 +119,7 @@ function toThreadMessages(
 
 function ChatView({
   messages,
+  messagesLoading = false,
   isLoading,
   isConnected,
   onSendMessage,
@@ -174,12 +177,26 @@ function ChatView({
         disabled={!canSend}
         renderText={(text) => <Markdown content={text} />}
         emptyState={
-          <EmptyState
-            persona={persona}
-            personaLoading={personaLoading}
-            user={user}
-            modelLoaded={modelLoaded}
-          />
+          messagesLoading ? (
+            <div
+              role="status"
+              className="flex items-center gap-2 text-sm text-muted-foreground"
+            >
+              <span className="inline-flex gap-1">
+                <span className="streaming-dot" />
+                <span className="streaming-dot" />
+                <span className="streaming-dot" />
+              </span>
+              <span>Loading</span>
+            </div>
+          ) : (
+            <EmptyState
+              persona={persona}
+              personaLoading={personaLoading}
+              user={user}
+              modelLoaded={modelLoaded}
+            />
+          )
         }
         notice={
           billingNotice ? (
@@ -222,7 +239,7 @@ function ChatView({
         // it, never sends it, so they show while still connecting (shown only
         // once connected, they pushed the page up when they appeared)
         suggestions={
-          persona && modelLoaded !== false
+          persona && modelLoaded !== false && !messagesLoading
             ? examplePromptsFor(persona.id)
             : undefined
         }
