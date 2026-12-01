@@ -30,7 +30,8 @@ function DashboardHome() {
       .catch(() => {});
   }, [api]);
 
-  const sessionCount = conversations?.length ?? 0;
+  // A placeholder until the saved conversations have loaded, never a 0
+  const sessionCount = conversations ? String(conversations.length) : "...";
 
   return (
     <div className="flex-1 overflow-auto p-6">
@@ -44,7 +45,7 @@ function DashboardHome() {
       <div className="grid gap-6 md:grid-cols-2">
         <StatCard
           title="Active Sessions"
-          value={sessionCount.toString()}
+          value={sessionCount}
           icon={<MessageSquare size={24} />}
         />
         <StatCard title="Voice" value="Coming soon" icon={<Mic size={24} />} />

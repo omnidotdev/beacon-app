@@ -76,6 +76,7 @@ function ChatPage() {
 
   const {
     messages,
+    messagesLoading,
     isConnected,
     isLoading,
     toolCalls,
@@ -193,6 +194,7 @@ function ChatPage() {
       <ChatView
         key={conversationId ?? "new"}
         messages={messages}
+        messagesLoading={messagesLoading}
         isLoading={isLoading}
         isConnected={isConnected}
         toolCalls={toolCalls}

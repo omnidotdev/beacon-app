@@ -3,7 +3,7 @@ import { useRouteContext } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useSyncExternalStore } from "react";
 
-import type { Conversation, PersonaInfo } from "@/lib/api";
+import type { PersonaInfo } from "@/lib/api";
 import * as localDb from "@/lib/db/conversations";
 import { NO_PERSONA, NO_PERSONA_ID } from "@/lib/persona";
 import { writePersonaCookie } from "@/lib/personaCookie";
@@ -91,11 +91,12 @@ function useCurrentPersonaId(): string {
 export function useConversations() {
   const personaId = useCurrentPersonaId();
 
-  // Use Dexie's live query for reactive IndexedDB updates
+  // Use Dexie's live query for reactive IndexedDB updates. Undefined until
+  // IndexedDB has answered, so the list shows a loading state rather than
+  // "No conversations yet" before the saved conversations appear
   const conversations = useLiveQuery(
     () => localDb.getConversations(personaId),
     [personaId],
-    [] as Conversation[],
   );
 
   return {

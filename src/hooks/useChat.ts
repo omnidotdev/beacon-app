@@ -78,15 +78,14 @@ export function useChat({
     activeConversationRef.current = conversationId;
   }, [conversationId]);
 
-  // Load messages from local IndexedDB (reactive)
-  const localMessages = useLiveQuery(
-    async () => {
-      if (!conversationId) return [];
-      return localDb.getMessages(conversationId);
-    },
-    [conversationId],
-    [] as Message[],
-  );
+  // Load messages from local IndexedDB (reactive). Undefined until IndexedDB
+  // has answered, so an opened conversation can show a loading state rather
+  // than the empty chat before its messages appear
+  const localMessages = useLiveQuery(async () => {
+    if (!conversationId) return [];
+    return localDb.getMessages(conversationId);
+  }, [conversationId]);
+  const messagesLoading = !!conversationId && localMessages === undefined;
 
   // Convert to ChatMessage format and append streaming message
   const messages: ChatMessage[] = useMemo(
@@ -389,6 +388,7 @@ export function useChat({
 
   return {
     messages,
+    messagesLoading,
     isConnected,
     isLoading,
     toolCalls,
