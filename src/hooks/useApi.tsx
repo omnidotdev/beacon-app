@@ -6,6 +6,7 @@ import {
   useRef,
 } from "react";
 import { type ApiClient, createApiClient, getExtendedClient } from "@/lib/api";
+import { readJwtClaims } from "@/lib/auth/jwtClaims";
 import { fetchSession } from "@/server/functions/auth";
 
 const ApiContext = createContext<ApiClient | null>(null);
@@ -15,14 +16,16 @@ interface ApiProviderProps {
   accessToken?: string | null;
 }
 
+/**
+ * How soon to ask again when a renewal returns the same token: the server
+ * renews it only in its last seconds
+ */
+const SAME_TOKEN_RETRY_MS = 5_000;
+
 /** Parse exp claim from a JWT without verifying signature */
 function getTokenExpMs(token: string): number | null {
-  try {
-    const payload = JSON.parse(atob(token.split(".")[1]));
-    return (payload.exp as number) * 1000;
-  } catch {
-    return null;
-  }
+  const exp = readJwtClaims(token)?.exp;
+  return typeof exp === "number" ? exp * 1000 : null;
 }
 
 /** Fetch a fresh access token from the server session */
@@ -69,21 +72,29 @@ export function ApiProvider({ children, accessToken }: ApiProviderProps) {
       const delay = Math.max(0, expMs - Date.now() - 60_000);
 
       if (delay <= 0) {
-        doRefresh();
+        doRefresh(token);
         return;
       }
 
-      timer = setTimeout(doRefresh, delay);
+      timer = setTimeout(() => doRefresh(token), delay);
     }
 
-    async function doRefresh() {
+    async function doRefresh(current: string) {
       if (cancelled) return;
       const fresh = await refreshToken();
       if (cancelled) return;
-      if (fresh) {
-        extendedClient?.setAccessToken(fresh);
-        schedule(fresh);
+      if (!fresh) return;
+
+      // Until the server renews it, in the token's last seconds, the same one
+      // comes back: ask again shortly rather than at once, which would call the
+      // server back to back for the token's whole last minute
+      if (fresh === current) {
+        timer = setTimeout(() => doRefresh(current), SAME_TOKEN_RETRY_MS);
+        return;
       }
+
+      extendedClient?.setAccessToken(fresh);
+      schedule(fresh);
     }
 
     schedule(accessToken);

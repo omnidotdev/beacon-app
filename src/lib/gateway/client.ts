@@ -28,6 +28,7 @@ import type {
   VoiceState,
   VoiceTranscriptResult,
 } from "../api/types";
+import { readJwtClaims } from "../auth/jwtClaims";
 import { isNative } from "../platform";
 import {
   type ConnectionState,
@@ -575,12 +576,8 @@ function createGatewayClient(
         if (!tokenRefresher) return;
         let needsRefresh = !accessToken;
         if (!needsRefresh && accessToken) {
-          try {
-            const payload = JSON.parse(atob(accessToken.split(".")[1]));
-            needsRefresh = (payload.exp as number) * 1000 < Date.now();
-          } catch {
-            needsRefresh = true;
-          }
+          const exp = readJwtClaims(accessToken)?.exp;
+          needsRefresh = typeof exp !== "number" || exp * 1000 < Date.now();
         }
         if (needsRefresh) {
           await refreshAccessToken();
@@ -827,11 +824,29 @@ function createGatewayClient(
     },
 
     setAccessToken(token: string | null): void {
-      const changed = token !== accessToken;
+      const previous = accessToken;
+      const changed = token !== previous;
       accessToken = token;
 
+      // The gateway checks the token only when a connection opens, so a renewed
+      // token for the same user is sent on the next connect. Closing an
+      // authenticated connection here would cut off a reply mid-stream each
+      // time the short-lived token renews
+      const previousSubject = previous ? readJwtClaims(previous)?.sub : null;
+      const renewal =
+        wsAuthenticated &&
+        !!token &&
+        !!previousSubject &&
+        readJwtClaims(token)?.sub === previousSubject;
+
       // Reconnect WS with fresh token so the gateway sees the new JWT
-      if (changed && token && sessionId && ws?.readyState === WebSocket.OPEN) {
+      if (
+        changed &&
+        token &&
+        !renewal &&
+        sessionId &&
+        ws?.readyState === WebSocket.OPEN
+      ) {
         const currentSessionId = sessionId;
         ws.onopen = null;
         ws.onmessage = null;
