@@ -33,7 +33,6 @@ import { isNative } from "@/lib/platform";
 import buyCreditsUrl from "@/lib/util/buyCreditsUrl";
 import DictationButton, { type DictationIssue } from "./DictationButton";
 import Markdown from "./Markdown";
-import ModelSelector from "./ModelSelector";
 import { BeaconLogo } from "./Sidebar";
 
 interface UserInfo {
@@ -160,7 +159,7 @@ function ChatView({
   const placeholder = !isConnected
     ? "Connecting..."
     : modelLoaded === false
-      ? "No model loaded, add an API key in Settings"
+      ? "Connect an AI provider in Settings to start chatting"
       : "Message...";
 
   return (
@@ -205,7 +204,6 @@ function ChatView({
             />
           )
         }
-        composerAccessory={<ModelSelector />}
         composerActions={
           <DictationButton
             disabled={!canSend}
@@ -281,10 +279,11 @@ function EmptyState({
       ) : modelLoaded === false ? (
         <>
           <h2 className="mb-2 text-xl font-medium text-text">
-            No model loaded
+            Connect an AI provider to start chatting
           </h2>
           <p className="mb-5 max-w-sm text-muted-foreground">
-            Configure a provider in settings to start chatting with {name}
+            Use Omni credits or add your own API key in Settings, then come back
+            to chat with {name}
           </p>
           <Link
             to="/settings"
