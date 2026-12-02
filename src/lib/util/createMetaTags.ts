@@ -1,7 +1,16 @@
+import ogImage from "@/assets/og/og.png?url";
 import app from "@/lib/config/app.config";
 import { BASE_URL as ENV_BASE_URL } from "@/lib/config/env.config";
 
 const BASE_URL = ENV_BASE_URL ?? "https://beacon.omni.dev";
+
+/**
+ * Default share image, imported so Vite fingerprints its URL
+ * (`/assets/og-<hash>.png`). Link previews cache an image by URL for days, so
+ * a changed image must get a new URL, and the hash does that automatically.
+ * The unversioned `public/og.png` copy keeps serving links already shared
+ */
+const DEFAULT_OG_IMAGE = new URL(ogImage, BASE_URL).toString();
 
 interface MetaTagParams {
   title?: string;
@@ -26,7 +35,7 @@ const createMetaTags = ({
     _description ??
     "Your personal AI companion with voice and messaging. Connect to any AI provider, run locally or in the cloud.";
   const url = _url ?? BASE_URL;
-  const ogImage = image ?? `${BASE_URL}/og.png`;
+  const ogImage = image ?? DEFAULT_OG_IMAGE;
 
   const meta = [
     // Basic
