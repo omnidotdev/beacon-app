@@ -1,5 +1,45 @@
 # @omnidotdev/beacon-app
 
+## 0.3.0
+
+### Minor Changes
+
+- [#44](https://github.com/omnidotdev/beacon-app/pull/44) [`6763983`](https://github.com/omnidotdev/beacon-app/commit/67639835b8f6a465823918f7275b3869cdb99103) Thanks [@coopbri](https://github.com/coopbri)! - Attach images, PDFs, and plain text, Markdown, or CSV files to a chat message (up to 3): pick them with the attach button, paste a screenshot, or drop files on the composer. Images go to the assistant as images and files as their text. Each image is screened and has its embedded details (location, camera, capture time) removed before it is sent. Attachments are kept with the conversation on this device, shown in its history, and deleted with it; deleting a conversation now asks for confirmation first
+
+- [#45](https://github.com/omnidotdev/beacon-app/pull/45) [`e1ee937`](https://github.com/omnidotdev/beacon-app/commit/e1ee9372816485a0817f02fab5fcc3902b2b60dc) Thanks [@coopbri](https://github.com/coopbri)! - Deleting a conversation, or clearing all chats, now also deletes its history on Beacon's servers (the messages and anything Beacon remembered from it); if that can't be done, the conversation stays so you can try again. The chat connection no longer puts your access token in its address: it sends it in its first message. PDFs attached to messages are read one at a time
+
+- [#53](https://github.com/omnidotdev/beacon-app/pull/53) [`9ff410c`](https://github.com/omnidotdev/beacon-app/commit/9ff410c436753ffb8949e44cd4c8f232e41e0fde) Thanks [@coopbri](https://github.com/coopbri)! - The model picker moves out of the chat composer into Settings, as a "Default model" choice under Chat that every conversation uses (the recommended model is picked for you until you choose another). When no AI provider is connected, the chat now says to connect one and links to Settings, and the dashboard shows a plain "Ready to chat" status instead of a model id
+
+- [#43](https://github.com/omnidotdev/beacon-app/pull/43) [`86436c1`](https://github.com/omnidotdev/beacon-app/commit/86436c1e6a56588fdc24245a695af683718833b6) Thanks [@coopbri](https://github.com/coopbri)! - Links from Beacon to your Omni account (Manage account, Upgrade, Manage subscription, Buy credits, Add a card) now open it as the same account you use in Beacon, even when another account is signed in on the browser
+
+### Patch Changes
+
+- [#51](https://github.com/omnidotdev/beacon-app/pull/51) [`ed48c4b`](https://github.com/omnidotdev/beacon-app/commit/ed48c4b6ff339bce99cdb8258fc03f3ec2909436) Thanks [@coopbri](https://github.com/coopbri)! - A reply that is streaming when your sign-in renews in the background is no longer cut off, and the renewal no longer calls the server over and over in the minute before it happens
+
+- [#48](https://github.com/omnidotdev/beacon-app/pull/48) [`cac40f7`](https://github.com/omnidotdev/beacon-app/commit/cac40f74bd6a2b13871f257001621ad8243fefc6) Thanks [@coopbri](https://github.com/coopbri)! - A tab left open across an update now moves onto the latest version: coming back to an idle tab reloads it, and while something would be lost (typed text, a running request, or an open dialog) a "Beacon has been updated" notice offers a Reload button. A page that hits a file removed by an update reloads once instead of showing an error
+
+- [#57](https://github.com/omnidotdev/beacon-app/pull/57) [`dbc0bd9`](https://github.com/omnidotdev/beacon-app/commit/dbc0bd9f68fbc06887eedd664d5a7641027edf79) Thanks [@coopbri](https://github.com/coopbri)! - The "has been updated" notice no longer appears when nothing you use changed, and Reload always lands on the new version
+
+- [#50](https://github.com/omnidotdev/beacon-app/pull/50) [`98dc059`](https://github.com/omnidotdev/beacon-app/commit/98dc05927e8bbc3868b16105e8d0438d8836add6) Thanks [@coopbri](https://github.com/coopbri)! - The favicon, app icons, and in-app logo now use Beacon's current logo.
+
+- [#47](https://github.com/omnidotdev/beacon-app/pull/47) [`6506e0f`](https://github.com/omnidotdev/beacon-app/commit/6506e0f29fe8aacf1f7b06fcf488a3f0c80101e4) Thanks [@coopbri](https://github.com/coopbri)! - When a reply fails or comes back empty, the chat now says so and offers a Retry that sends the message again, instead of showing nothing
+
+- [#46](https://github.com/omnidotdev/beacon-app/pull/46) [`aad5811`](https://github.com/omnidotdev/beacon-app/commit/aad5811bf2f2ec57a5a039a18417b1a719f9b4a4) Thanks [@coopbri](https://github.com/coopbri)! - Explain the conversation limit: when a new conversation would go past the plan's conversation cap, the chat now says so and links to upgrading, instead of failing with a generic error or retrying the connection
+
+- [#54](https://github.com/omnidotdev/beacon-app/pull/54) [`ef17e47`](https://github.com/omnidotdev/beacon-app/commit/ef17e478af4c78284c2f54ca6204a5a7806ccec7) Thanks [@coopbri](https://github.com/coopbri)! - The conversation list no longer flashes "No conversations yet", and opening a saved conversation no longer flashes the empty new-chat welcome, before your saved chats load; both show a loading state until they have
+
+- [#39](https://github.com/omnidotdev/beacon-app/pull/39) [`11dcbe0`](https://github.com/omnidotdev/beacon-app/commit/11dcbe05e8cefa49ef691173d6263858f94f1480) Thanks [@coopbri](https://github.com/coopbri)! - Beacon now follows your Omni session: switching accounts or signing out in another Omni app switches or signs out here too, the next time you come back to the tab
+
+- [#41](https://github.com/omnidotdev/beacon-app/pull/41) [`4a204d0`](https://github.com/omnidotdev/beacon-app/commit/4a204d06f04b24087368c03d0054b6f51bd1b40a) Thanks [@coopbri](https://github.com/coopbri)! - Beacon no longer jumps around while it loads: text keeps its size while the font loads, your persona shows from the first paint instead of briefly showing Orin, and the example prompts appear with the page instead of pushing it up once connected
+
+- [#55](https://github.com/omnidotdev/beacon-app/pull/55) [`4086b8c`](https://github.com/omnidotdev/beacon-app/commit/4086b8c153d22a1ddd82e5eecb23c51fb9813424) Thanks [@coopbri](https://github.com/coopbri)! - Link previews now pick up a new share image as soon as it changes, instead of showing the old one from cache
+
+- [#49](https://github.com/omnidotdev/beacon-app/pull/49) [`686231c`](https://github.com/omnidotdev/beacon-app/commit/686231c8ea450c0cec24e0ff33cb06d1883ba47b) Thanks [@coopbri](https://github.com/coopbri)! - The model picker for your own Anthropic and OpenAI keys drops the retired Claude Sonnet 4.5 and `o3-mini`; pick Claude Sonnet 5.5 or `gpt-5.6-sol`, their documented replacements, instead.
+
+- [#42](https://github.com/omnidotdev/beacon-app/pull/42) [`ff762bc`](https://github.com/omnidotdev/beacon-app/commit/ff762bcee8e96f4ee0fe48638019f2c7cd1de1b0) Thanks [@coopbri](https://github.com/coopbri)! - Sign-in session tokens stay out of reach of scripts running on the page.
+
+- [#52](https://github.com/omnidotdev/beacon-app/pull/52) [`2044000`](https://github.com/omnidotdev/beacon-app/commit/2044000308907fcfe76f5e580ece8dcd6e61c36f) Thanks [@coopbri](https://github.com/coopbri)! - The sidebar and its conversation list now scroll on their own without dragging the chat behind them, on a phone and on a short desktop window
+
 ## 0.2.0
 
 ### Minor Changes
