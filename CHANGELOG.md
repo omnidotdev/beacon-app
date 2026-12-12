@@ -1,5 +1,11 @@
 # @omnidotdev/beacon-app
 
+## 0.4.0
+
+### Minor Changes
+
+- [#58](https://github.com/omnidotdev/beacon-app/pull/58) [`fb106f1`](https://github.com/omnidotdev/beacon-app/commit/fb106f1537111bd2235db7b57f143cb67fb4107a) Thanks [@coopbri](https://github.com/coopbri)! - The chat has a new look. Each tool the assistant uses shows as a card with the assistant's name, the tool, and what it was given (a search, a file, a web address), with a spinner while it runs and "Failed" if it doesn't work. Your messages sit in a soft orange bubble, replies read as plain text on the page, and lists, quotes, and code in replies are spaced more tightly. In light mode, links and code in replies, and notices such as running out of AI credits, are now easy to read
+
 ## 0.3.0
 
 ### Minor Changes
