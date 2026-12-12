@@ -1,4 +1,4 @@
-import type { OrganizationClaim } from "@omnidotdev/providers/auth";
+import type { AuthStatus, OrganizationClaim } from "@omnidotdev/providers/auth";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
 import type { PersonaInfo } from "@/lib/api";
@@ -23,6 +23,10 @@ interface SessionResult {
     };
     accessToken?: string;
     organizations: OrganizationClaim[];
+    /** How the identity provider judges the sign-in (see `getAuth`) */
+    authStatus?: AuthStatus;
+    /** Fingerprint of the identity provider session the sign-in belongs to */
+    idpSessionHash?: string;
   } | null;
   organizations: OrganizationClaim[];
   /** Whether sign-in is configured, so signed-in areas must enforce it */
@@ -69,6 +73,8 @@ export const fetchSession = createServerFn({ method: "POST" }).handler(
         },
         accessToken: result.accessToken,
         organizations: result.organizations,
+        authStatus: result.authStatus,
+        idpSessionHash: result.idpSessionHash,
       },
       organizations: result.organizations,
     };

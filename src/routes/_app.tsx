@@ -1,10 +1,14 @@
-import { useIdentitySync } from "@omnidotdev/providers/react";
+import type { AuthStatus } from "@omnidotdev/providers/auth";
+import {
+  SessionRecoveryNotice,
+  useIdentitySync,
+} from "@omnidotdev/providers/react";
 import {
   createFileRoute,
   redirect,
   useRouteContext,
+  useRouter,
 } from "@tanstack/react-router";
-
 import { Layout } from "@/components";
 import { followSignOut, followSwitch } from "@/lib/auth/followIdentity";
 import type { Workspace } from "@/lib/context/workspace.context";
@@ -28,6 +32,10 @@ export const Route = createFileRoute("/_app")({
     // The server reports this, since the client bundle carries no auth config
     if (!authEnabled) return;
 
+    // A sign-in Omni ended (signed out and in again elsewhere) is restored in
+    // place by the layout, rather than signed out here
+    if (session?.authStatus === "ended") return;
+
     // Clean up zombie sessions (OAuth cookie without proper provisioning)
     if (session?.user && !session.accessToken) {
       await signOutLocal();
@@ -43,22 +51,46 @@ export const Route = createFileRoute("/_app")({
 });
 
 function AuthLayout() {
+  const router = useRouter();
   const { organizations, session, authBaseUrl } = useRouteContext({
     strict: false,
   }) as {
     organizations?: Workspace[];
-    session?: { user?: { identityProviderId?: string | null } } | null;
+    session?: {
+      user?: { identityProviderId?: string | null };
+      authStatus?: AuthStatus;
+      idpSessionHash?: string;
+    } | null;
     authBaseUrl?: string;
   };
 
-  // Stay signed in as the same account as Omni: follow a switch or sign-out
-  // made in another app
-  useIdentitySync({
+  // Stay signed in as the same account as Omni (follow a switch or sign-out
+  // made in another app), and restore a sign-in Omni ended, once across every
+  // tab so tabs never race each other's sign-in
+  const { recovery, signInAgain } = useIdentitySync({
     authBaseUrl,
     subject: session?.user?.identityProviderId,
+    authStatus: session?.authStatus,
+    idpSessionHash: session?.idpSessionHash,
     onSignedOut: followSignOut,
     onSwitched: followSwitch,
+    recheck: () => router.invalidate(),
   });
+
+  // A sign-in that ended shows a short wait while it is restored, or a "Sign
+  // in again" prompt, never an empty app
+  if (recovery !== "idle") {
+    return (
+      <SessionRecoveryNotice
+        recovery={recovery}
+        onSignIn={signInAgain}
+        className="mx-auto flex min-h-dvh flex-col items-center justify-center gap-3 px-4 text-center"
+        titleClassName="text-xl font-semibold"
+        textClassName="text-sm text-muted-foreground"
+        buttonClassName="mt-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground"
+      />
+    );
+  }
 
   return (
     <EventsProvider provider={eventsProvider}>
