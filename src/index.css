@@ -30,7 +30,9 @@
    `currentColor` and paints a bright border. Beacon's own palette maps onto
    it below; the teal brand color is `brand-accent` because `accent` in the
    contract is the subtle hover surface. Interactive states (hover, focus,
-   selection) use the neutral surface or the orange primary, never teal */
+   selection) use the neutral surface or the orange primary, never teal.
+   Small text in a brand color uses the `-text` tokens, which hold AA
+   contrast on the card and page in both themes where the brand colors do not */
 @theme inline {
   --font-sans: "Outfit", "Outfit Fallback", system-ui, sans-serif;
   --color-background: var(--background);
@@ -50,10 +52,14 @@
   --color-accent: var(--surface-hover);
   --color-accent-foreground: var(--text);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-primary-text: var(--primary-text);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--color-primary);
   --color-brand-accent: #2dd4bf;
+  --color-brand-accent-text: var(--brand-accent-text);
 }
 
 :root {
@@ -67,6 +73,14 @@
   --popover: #ffffff;
   --muted-foreground: #71717a;
   --destructive: #dc2626;
+  /* Check marks on finished tool results */
+  --success: #047857;
+  /* Notices that need attention, such as running out of AI credits */
+  --warning: #92400e;
+  /* Orange text: tool ids, links in notices */
+  --primary-text: #9a3412;
+  /* Teal text: links and inline code in replies */
+  --brand-accent-text: #0f766e;
   --border: rgba(0, 0, 0, 0.08);
   --input: rgba(0, 0, 0, 0.12);
   --border-subtle: rgba(0, 0, 0, 0.04);
@@ -102,6 +116,10 @@
   --popover: #16161e;
   --muted-foreground: #71717a;
   --destructive: #f87171;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --primary-text: #fdba74;
+  --brand-accent-text: #2dd4bf;
   --border: rgba(255, 255, 255, 0.08);
   --input: rgba(255, 255, 255, 0.12);
   --border-subtle: rgba(255, 255, 255, 0.04);
@@ -453,9 +471,13 @@
   }
 
   /* Markdown content styles */
+  /* The chat thread keeps a plain reply's line breaks, which in rendered
+     Markdown turns the newlines between blocks into blank lines (loose lists,
+     tall quotes). Only paragraphs keep their line breaks */
   .markdown {
     @apply text-sm;
     word-break: break-word;
+    white-space: normal;
   }
 
   .markdown > *:first-child {
@@ -468,6 +490,7 @@
 
   .markdown p {
     @apply my-2 leading-relaxed;
+    white-space: pre-wrap;
   }
 
   .markdown p:only-child {
@@ -499,11 +522,11 @@
   }
 
   .markdown a {
-    @apply text-brand-accent underline underline-offset-2;
+    @apply text-brand-accent-text underline underline-offset-2;
   }
 
   .markdown a:hover {
-    @apply text-brand-accent/80;
+    @apply text-brand-accent-text/80;
   }
 
   .markdown ul,
@@ -541,7 +564,7 @@
   .markdown code:not(pre code) {
     @apply rounded px-1.5 py-0.5 text-xs;
     background: var(--surface-elevated);
-    color: var(--color-brand-accent);
+    color: var(--color-brand-accent-text);
   }
 
   /* Code blocks */

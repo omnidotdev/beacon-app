@@ -181,7 +181,7 @@ function ChatPage() {
         <button
           type="button"
           onClick={() => signIn({ redirectUrl: window.location.href })}
-          className="mt-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-medium text-[#0a0a0f] transition-all hover:glow-primary"
+          className="mt-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground transition-all hover:glow-primary"
         >
           Sign in
         </button>

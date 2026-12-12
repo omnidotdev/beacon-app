@@ -1,7 +1,3 @@
-import type {
-  ChatPart,
-  ChatMessage as ThreadMessage,
-} from "@omnidotdev/thornberry/ai-chat-thread";
 import { AiChatThread } from "@omnidotdev/thornberry/ai-chat-thread";
 import type { ComposerAttachment } from "@omnidotdev/thornberry/attachment-composer";
 import { useAttachments } from "@omnidotdev/thornberry/attachment-composer";
@@ -26,6 +22,7 @@ import { cardOfferLink } from "@/lib/billing/cardOffer";
 import { upgradePlanUrl } from "@/lib/billing/hubLinks";
 import { personalWorkspace } from "@/lib/billing/personalWorkspace";
 import { examplePromptsFor } from "@/lib/chat/examplePrompts";
+import { toThreadMessages } from "@/lib/chat/threadMessages";
 import { ACCOUNT_URL, BASE_URL } from "@/lib/config/env.config";
 import type { BillingNoticeKind } from "@/lib/gateway/chatErrorCode";
 import { NO_PERSONA_ID } from "@/lib/persona";
@@ -63,58 +60,6 @@ interface ChatViewProps {
   billingNotice?: BillingNoticeKind | null;
   /** Send the last message again after its reply failed */
   onRetry?: () => void;
-}
-
-/**
- * Map Beacon's chat messages onto the shared thread's typed-parts model. Each
- * message's text becomes a text part; the live tool calls (tracked separately
- * while streaming) attach as tool-call parts on the latest assistant message,
- * the same place Beacon rendered them. An empty streaming placeholder is
- * dropped so only the thread's typing indicator shows.
- */
-function toThreadMessages(
-  messages: ChatMessage[],
-  toolCalls?: Map<string, ToolCallState>,
-): ThreadMessage[] {
-  const lastIndex = messages.length - 1;
-  return messages
-    .filter((m, i) => {
-      const toolsHere =
-        i === lastIndex &&
-        m.role === "assistant" &&
-        !!toolCalls &&
-        toolCalls.size > 0;
-      // Keep a message if it has content, attachments, or the live tool calls
-      return Boolean(m.content) || Boolean(m.attachments?.length) || toolsHere;
-    })
-    .map((m, i, kept) => {
-      const parts: ChatPart[] = [];
-      // What was sent with a message shows above its text, as it was sent
-      for (const attachment of m.attachments ?? []) {
-        parts.push(
-          attachment.kind === "image" && attachment.src
-            ? { type: "image", src: attachment.src, name: attachment.name }
-            : {
-                type: "file",
-                name: attachment.name,
-                detail: attachment.detail,
-              },
-        );
-      }
-      if (m.content) parts.push({ type: "text", text: m.content });
-      const isLastKept = i === kept.length - 1;
-      if (isLastKept && m.role === "assistant" && toolCalls) {
-        for (const tc of toolCalls.values()) {
-          parts.push({
-            type: "tool-call",
-            name: tc.name,
-            status: tc.status,
-            detail: tc.invocation,
-          });
-        }
-      }
-      return { id: m.id, role: m.role, parts };
-    });
 }
 
 function ChatView({
@@ -168,7 +113,10 @@ function ChatView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <AiChatThread
-        messages={toThreadMessages(messages, toolCalls)}
+        messages={toThreadMessages(messages, toolCalls, {
+          label: persona?.name ?? "Beacon",
+          icon: <BeaconLogo className="size-4.5" />,
+        })}
         status={isLoading ? "streaming" : "idle"}
         input={input}
         onInputChange={setInput}
@@ -304,7 +252,7 @@ function EmptyState({
           </p>
           <Link
             to="/settings"
-            className="flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-medium text-[#0a0a0f] transition-all hover:glow-primary"
+            className="flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-all hover:glow-primary"
           >
             Go to Settings
             <ArrowRight size={16} />
@@ -325,7 +273,7 @@ function EmptyState({
 }
 
 const NOTICE_LINK =
-  "inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2 hover:text-primary/80";
+  "inline-flex items-center gap-1 font-medium text-primary-text underline underline-offset-2 hover:text-primary-text/80";
 
 /**
  * "Add a card" for the card-verified free AI credits, shown where credits are
@@ -367,7 +315,7 @@ function BillingNotice({ kind }: { kind: BillingNoticeKind }) {
 
   if (kind === "ai_unavailable") {
     return (
-      <p className="text-amber-400 text-sm">
+      <p className="text-warning text-sm">
         The assistant is temporarily unavailable. Please try again in a moment.
       </p>
     );
@@ -376,7 +324,7 @@ function BillingNotice({ kind }: { kind: BillingNoticeKind }) {
   // The session names no personal workspace to bill: sign in again
   if (kind === "reauth_required") {
     return (
-      <p className="flex flex-wrap items-center gap-2 text-amber-400 text-sm">
+      <p className="flex flex-wrap items-center gap-2 text-warning text-sm">
         Sign in again to keep using AI.
         <button
           type="button"
@@ -400,7 +348,7 @@ function BillingNotice({ kind }: { kind: BillingNoticeKind }) {
     });
 
     return (
-      <p className="flex flex-wrap items-center gap-2 text-amber-400 text-sm">
+      <p className="flex flex-wrap items-center gap-2 text-warning text-sm">
         Your plan's conversation limit is reached. Delete a conversation or
         upgrade to start a new one.
         {upgradeUrl && (
@@ -423,7 +371,7 @@ function BillingNotice({ kind }: { kind: BillingNoticeKind }) {
     });
 
     return (
-      <p className="flex flex-wrap items-center gap-2 text-amber-400 text-sm">
+      <p className="flex flex-wrap items-center gap-2 text-warning text-sm">
         Beacon AI runs on AI credits.
         <AddCardLink workspace={workspace} loginHint={loginHint} />
         {buyUrl && (
@@ -447,7 +395,7 @@ function BillingNotice({ kind }: { kind: BillingNoticeKind }) {
   }
 
   return (
-    <p className="flex flex-wrap items-center gap-2 text-amber-400 text-sm">
+    <p className="flex flex-wrap items-center gap-2 text-warning text-sm">
       Your personal workspace is out of AI credits.
       <AddCardLink workspace={workspace} loginHint={loginHint} />
       {buyUrl && (
@@ -458,7 +406,7 @@ function BillingNotice({ kind }: { kind: BillingNoticeKind }) {
       )}
       <Link
         to="/settings"
-        className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+        className="font-medium text-primary-text underline underline-offset-2 hover:text-primary-text/80"
       >
         Upgrade
       </Link>
@@ -479,7 +427,7 @@ function DictationNotice({ issue }: { issue: DictationIssue }) {
     });
 
     return (
-      <p className="flex flex-wrap items-center gap-2 text-amber-400 text-sm">
+      <p className="flex flex-wrap items-center gap-2 text-warning text-sm">
         Voice dictation is included with Beacon Pro.
         {upgradeUrl && (
           <a href={upgradeUrl} className={NOTICE_LINK}>
@@ -493,7 +441,7 @@ function DictationNotice({ issue }: { issue: DictationIssue }) {
 
   if (issue === "microphone_denied") {
     return (
-      <p className="text-amber-400 text-sm">
+      <p className="text-warning text-sm">
         Allow microphone access in your browser to dictate.
       </p>
     );
@@ -501,7 +449,7 @@ function DictationNotice({ issue }: { issue: DictationIssue }) {
 
   if (issue === "failed") {
     return (
-      <p className="text-amber-400 text-sm">
+      <p className="text-warning text-sm">
         Couldn't catch that. Please try again.
       </p>
     );
@@ -513,12 +461,12 @@ function DictationNotice({ issue }: { issue: DictationIssue }) {
 /** Offer to send the last message again after its reply failed */
 function RetryNotice({ onRetry }: { onRetry: () => void }) {
   return (
-    <p className="flex items-center gap-2 text-amber-400 text-sm">
+    <p className="flex items-center gap-2 text-warning text-sm">
       That reply didn't come through.
       <button
         type="button"
         onClick={onRetry}
-        className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+        className="inline-flex items-center gap-1 font-medium text-primary-text underline underline-offset-2 hover:text-primary-text/80"
       >
         <RotateCcw size={14} />
         Retry
@@ -531,13 +479,13 @@ function ErrorNotice({ error }: { error: string }) {
   const isProviderError = error.includes("No AI provider configured");
 
   return (
-    <p className="text-red-400 text-sm">
+    <p className="text-destructive text-sm">
       {isProviderError ? (
         <span className="flex items-center gap-2">
           No AI provider configured.{" "}
           <Link
             to="/settings"
-            className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+            className="inline-flex items-center gap-1 font-medium text-primary-text underline underline-offset-2 hover:text-primary-text/80"
           >
             <Settings size={14} />
             Add an API key
