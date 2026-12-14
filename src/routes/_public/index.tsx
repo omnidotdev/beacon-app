@@ -1,3 +1,7 @@
+import {
+  startSignInOnce,
+  validateReturnSearch,
+} from "@omnidotdev/providers/react";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import {
   ArrowRightIcon,
@@ -11,7 +15,7 @@ import {
   VenetianMaskIcon,
   ZapIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LuGithub as GithubIcon } from "react-icons/lu";
 import {
   RiDiscordLine as DiscordIcon,
@@ -32,12 +36,16 @@ import { signOutLocal } from "@/server/functions/auth";
 
 export const Route = createFileRoute("/_public/")({
   head: () => createMetaTags({ title: "AI assistant, everywhere" }),
-  beforeLoad: async ({ context: { session }, preload }) => {
+  // A signed-in page reached while signed out arrives with that page in
+  // `redirect` (same-origin paths only), and sign-in returns to it
+  validateSearch: validateReturnSearch,
+  beforeLoad: async ({ context: { session }, preload, search }) => {
     // skip data-driven work during hover-preload so the landing link does not navigate or sign out on hover
     if (preload) return;
 
     // Redirect fully provisioned users to the app
-    if (session?.user?.identityProviderId) throw redirect({ to: "/chat" });
+    if (session?.user?.identityProviderId)
+      throw redirect({ href: search.redirect ?? "/chat" });
 
     // Clear zombie sessions (OAuth cookie without proper provisioning)
     if (session?.user) {
@@ -111,6 +119,14 @@ const channels = [
 ];
 
 function HomePage() {
+  const { redirect: returnTo } = Route.useSearch();
+
+  // A link to a signed-in page goes straight on to sign-in; one tab starts
+  // it and the others reload once it is done
+  useEffect(() => {
+    if (returnTo) startSignInOnce(() => signIn({ redirectUrl: returnTo }));
+  }, [returnTo]);
+
   return (
     <div>
       {/* Hero */}
@@ -130,7 +146,7 @@ function HomePage() {
             <button
               type="button"
               className="btn-primary group flex h-12 items-center gap-2 px-8 text-base font-semibold"
-              onClick={() => signIn({ redirectUrl: "/chat" })}
+              onClick={() => signIn({ redirectUrl: returnTo ?? "/chat" })}
             >
               Get Started Free
               <ArrowRightIcon
@@ -289,7 +305,7 @@ function HomePage() {
           <button
             type="button"
             className="btn-primary group mx-auto flex h-14 items-center gap-2 px-10 text-lg font-semibold"
-            onClick={() => signIn({ redirectUrl: "/chat" })}
+            onClick={() => signIn({ redirectUrl: returnTo ?? "/chat" })}
           >
             Get Started for Free
             <ArrowRightIcon
