@@ -1,7 +1,9 @@
+import { safeReturnPath } from "@omnidotdev/providers/react";
 import {
   createFileRoute,
   Outlet,
   useRouteContext,
+  useSearch,
 } from "@tanstack/react-router";
 import { MenuIcon, XIcon } from "lucide-react";
 import { useState } from "react";
@@ -22,13 +24,15 @@ export const Route = createFileRoute("/_public")({
 
 function PublicLayout() {
   const { session } = useRouteContext({ from: "__root__" });
+  const search = useSearch({ strict: false }) as { redirect?: unknown };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isAuthenticated = !!session?.user?.identityProviderId;
 
   const handleSignIn = async () => {
     try {
-      await signIn({ redirectUrl: "/chat" });
+      // return to the page asked for, when the landing carries one
+      await signIn({ redirectUrl: safeReturnPath(search.redirect) ?? "/chat" });
     } catch (error) {
       console.error("[handleSignIn] OAuth sign-in failed:", error);
     }

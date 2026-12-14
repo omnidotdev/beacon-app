@@ -27,7 +27,7 @@ const eventsProvider = {
 };
 
 export const Route = createFileRoute("/_app")({
-  beforeLoad: async ({ context: { session, authEnabled } }) => {
+  beforeLoad: async ({ context: { session, authEnabled }, location }) => {
     // Skip auth enforcement when sign-in is not configured (local/native mode).
     // The server reports this, since the client bundle carries no auth config
     if (!authEnabled) return;
@@ -42,9 +42,10 @@ export const Route = createFileRoute("/_app")({
       throw redirect({ to: "/" });
     }
 
-    // Redirect unauthenticated users to the landing page
+    // Redirect unauthenticated users to the landing page, keeping the page
+    // they asked for (a shared chat link, say) to return to after sign-in
     if (!session?.accessToken) {
-      throw redirect({ to: "/" });
+      throw redirect({ to: "/", search: { redirect: location.href } });
     }
   },
   component: AuthLayout,
