@@ -2,6 +2,7 @@ import outfit400 from "@fontsource/outfit/files/outfit-latin-400-normal.woff2?ur
 import outfit500 from "@fontsource/outfit/files/outfit-latin-500-normal.woff2?url";
 import outfit600 from "@fontsource/outfit/files/outfit-latin-600-normal.woff2?url";
 import { useSessionRefresh } from "@omnidotdev/providers/react";
+import { jsonLdScript } from "@omnidotdev/providers/seo";
 import { AppUpdateNotice } from "@omnidotdev/thornberry/app-update";
 import { TanStackDevtools } from "@tanstack/react-devtools";
 import type { QueryClient } from "@tanstack/react-query";
@@ -109,12 +110,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         },
         ...links,
       ],
-      scripts: [
-        {
-          type: "application/ld+json",
-          children: JSON.stringify(organizationSchema),
-        },
-      ],
+      scripts: [jsonLdScript(organizationSchema)],
     };
   },
   errorComponent: DefaultCatchBoundary,
