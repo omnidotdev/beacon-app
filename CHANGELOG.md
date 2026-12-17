@@ -1,5 +1,25 @@
 # @omnidotdev/beacon-app
 
+## 0.4.1
+
+### Patch Changes
+
+- [#62](https://github.com/omnidotdev/beacon-app/pull/62) [`4c6c88f`](https://github.com/omnidotdev/beacon-app/commit/4c6c88f96406241ed8668f95b7f3856c3d41fb6a) Thanks [@coopbri](https://github.com/coopbri)! - Signing in to Beacon works again. After the last update, signing in could bring you back to the same page still signed out; Beacon now picks up your sign-in as before.
+
+- [#64](https://github.com/omnidotdev/beacon-app/pull/64) [`a504df1`](https://github.com/omnidotdev/beacon-app/commit/a504df12f51683a62e39aabf96ed4bb3ddb9cb0e) Thanks [@coopbri](https://github.com/coopbri)! - The chat keeps its place when you resize the window. At the newest message, it stays there; reading earlier messages, the message you were on stays put, and a reply arriving no longer pulls you down. Sending a message or opening another conversation still jumps to the newest message
+
+- [#60](https://github.com/omnidotdev/beacon-app/pull/60) [`509321f`](https://github.com/omnidotdev/beacon-app/commit/509321f5545c23ba774d49905cbbc03729b0a279) Thanks [@coopbri](https://github.com/coopbri)! - Restore a sign-in that ended in Omni (signed out and in again elsewhere) in place instead of signing you out. One tab signs in again and the others follow, so signing in again in several tabs no longer fails. If that does not work, the page offers a "Sign in again" button.
+
+- [#68](https://github.com/omnidotdev/beacon-app/pull/68) [`13cf58b`](https://github.com/omnidotdev/beacon-app/commit/13cf58b4b8e24d993f0c49272f6a9e55c6ef1725) Thanks [@coopbri](https://github.com/coopbri)! - The app now serves its own robots.txt and sitemap.xml, so search engines find its public pages at their current address. The structured data in each page's head is now escaped safely.
+
+- [#65](https://github.com/omnidotdev/beacon-app/pull/65) [`60fd8f2`](https://github.com/omnidotdev/beacon-app/commit/60fd8f21304e3b1320232d5e043dc2dcb569a754) Thanks [@coopbri](https://github.com/coopbri)! - Opening a Beacon link while signed out (a chat, memories, or settings page, say) now goes straight to sign-in and returns to that page afterwards, instead of landing on the chat home.
+
+- [#70](https://github.com/omnidotdev/beacon-app/pull/70) [`4996842`](https://github.com/omnidotdev/beacon-app/commit/4996842fd91c8a6ad1ff14a440e03ba55898e8c5) Thanks [@coopbri](https://github.com/coopbri)! - Stay signed in when you sign in to another Omni app.
+
+- [#69](https://github.com/omnidotdev/beacon-app/pull/69) [`649de76`](https://github.com/omnidotdev/beacon-app/commit/649de768d8c4907a6a11335af5a9a139776e7c54) Thanks [@coopbri](https://github.com/coopbri)! - Fixes pages that load data on the server failing to render after the TanStack Start security update.
+
+- [#67](https://github.com/omnidotdev/beacon-app/pull/67) [`2ce944c`](https://github.com/omnidotdev/beacon-app/commit/2ce944cfac357e2bc869c1940ebc049a48f61477) Thanks [@coopbri](https://github.com/coopbri)! - Updates TanStack Start to fix a cross-site scripting issue.
+
 ## 0.4.0
 
 ### Minor Changes
