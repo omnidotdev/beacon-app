@@ -20,7 +20,7 @@ export const FREE_PLAN: PricingPlan = {
   id: "free",
   tier: "free",
   name: "Free",
-  description: "Try the AI assistant",
+  description: "Try the AI assistant runtime",
   amount: 0,
   features: ["AI with Omni credits or your own key", "Up to 5 conversations"],
 };
