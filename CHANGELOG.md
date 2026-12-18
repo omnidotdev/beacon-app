@@ -1,5 +1,11 @@
 # @omnidotdev/beacon-app
 
+## 0.4.2
+
+### Patch Changes
+
+- [#72](https://github.com/omnidotdev/beacon-app/pull/72) [`444163b`](https://github.com/omnidotdev/beacon-app/commit/444163b1ab028916fdd1a8d07074b63089e33634) Thanks [@coopbri](https://github.com/coopbri)! - The Free plan description now matches the plan catalog.
+
 ## 0.4.1
 
 ### Patch Changes
