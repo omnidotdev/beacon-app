@@ -16,6 +16,7 @@ interface PricingPlan {
 }
 
 /** Free tier, which has no Stripe price. Mirrors the omni-api catalog (omni-api wins) */
+// catalog-snapshot: beacon name features (omni-api planConfigs.ts)
 export const FREE_PLAN: PricingPlan = {
   id: "free",
   tier: "free",
