@@ -21,6 +21,7 @@ import signIn from "@/lib/auth/signIn";
 import { cardOfferLink } from "@/lib/billing/cardOffer";
 import { upgradePlanUrl } from "@/lib/billing/hubLinks";
 import { personalWorkspace } from "@/lib/billing/personalWorkspace";
+import { NOTHING_CHARGED_ON_REFUSAL } from "@/lib/chat/attachmentRefusal";
 import { examplePromptsFor } from "@/lib/chat/examplePrompts";
 import { toThreadMessages } from "@/lib/chat/threadMessages";
 import { ACCOUNT_URL, BASE_URL } from "@/lib/config/env.config";
@@ -124,6 +125,7 @@ function ChatView({
         input={input}
         onInputChange={setInput}
         onSend={handleSend}
+        nothingChargedOnRefusal={NOTHING_CHARGED_ON_REFUSAL}
         placeholder={placeholder}
         disabled={!canSend}
         renderText={(text) => <Markdown content={text} />}

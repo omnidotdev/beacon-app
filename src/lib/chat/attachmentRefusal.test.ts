@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { RECEIPT_UNAVAILABLE, toSendFailure } from "./attachmentRefusal";
+import { contentCheckMessage } from "@omnidotdev/providers/content-check";
+
+import {
+  NOTHING_CHARGED_ON_REFUSAL,
+  RECEIPT_UNAVAILABLE,
+  toSendFailure,
+} from "./attachmentRefusal";
 
 describe("RECEIPT_UNAVAILABLE", () => {
   test("reads as an unavailable check, never as a refusal", () => {
@@ -10,6 +16,18 @@ describe("RECEIPT_UNAVAILABLE", () => {
       error:
         "The attached images couldn't be checked right now. Try again in a moment, or send without them. Nothing was charged.",
     });
+  });
+});
+
+describe("NOTHING_CHARGED_ON_REFUSAL", () => {
+  test("the composer notice says nothing was charged, as the server copy does", () => {
+    expect(NOTHING_CHARGED_ON_REFUSAL).toBe(true);
+    expect(
+      contentCheckMessage("screening_unavailable", {
+        kind: "attached-image",
+        nothingCharged: NOTHING_CHARGED_ON_REFUSAL,
+      }),
+    ).toBe(RECEIPT_UNAVAILABLE.error);
   });
 });
 

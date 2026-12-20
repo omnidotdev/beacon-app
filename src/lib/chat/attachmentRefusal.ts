@@ -11,6 +11,12 @@ interface AttachmentRefusal {
 }
 
 /**
+ * Attachments are checked before anything is sent, so a refused or unchecked
+ * attachment never costs anything: the composer's notice says so
+ */
+export const NOTHING_CHARGED_ON_REFUSAL = true;
+
+/**
  * Attached images refused because the gateway can't trust them yet (no shared
  * receipt secret). It reads as an unavailable check in the shared wording
  * (`@omnidotdev/providers/content-check`), never as a refusal of the image
@@ -20,7 +26,7 @@ export const RECEIPT_UNAVAILABLE: AttachmentRefusal = {
   code: SCREENING_UNAVAILABLE,
   error: contentCheckMessage(SCREENING_UNAVAILABLE, {
     kind: "attached-image",
-    nothingCharged: true,
+    nothingCharged: NOTHING_CHARGED_ON_REFUSAL,
   }),
 };
 
