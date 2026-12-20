@@ -43,11 +43,14 @@ interface ChatViewProps {
   messagesLoading?: boolean;
   isLoading: boolean;
   isConnected: boolean;
-  /** Send a message with any attachments; a refusal returns its reason */
+  /**
+   * Send a message with any attachments; a refusal returns its reason and
+   * code (a content check code shows the shared notice)
+   */
   onSendMessage: (
     content: string,
     attachments?: ComposerAttachment[],
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; error?: string; code?: string }>;
   error?: string | null;
   voiceAvailable?: boolean;
   onVoiceStart?: () => void;
@@ -100,7 +103,7 @@ function ChatView({
     if (result && !result.ok && result.error) {
       setInput((current) => current || draft);
       files.restore(attached);
-      files.setError(result.error);
+      files.setError(result.error, result.code);
     }
   };
 

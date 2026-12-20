@@ -2,6 +2,7 @@ import type { ComposerAttachment } from "@omnidotdev/thornberry/attachment-compo
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage, Message, OutgoingAttachments } from "@/lib/api";
+import { toSendFailure } from "@/lib/chat/attachmentRefusal";
 import * as localDb from "@/lib/db/conversations";
 import getChatErrorKind, {
   type BillingNoticeKind,
@@ -124,7 +125,7 @@ export function useChat({
     async (
       content: string,
       attached: ComposerAttachment[] = [],
-    ): Promise<{ ok: boolean; error?: string }> => {
+    ): Promise<{ ok: boolean; error?: string; code?: string }> => {
       if ((!content.trim() && !attached.length) || isLoading) {
         return { ok: false };
       }
@@ -161,7 +162,7 @@ export function useChat({
           };
         }
 
-        if (!prepared.ok) return { ok: false, error: prepared.error };
+        if (!prepared.ok) return toSendFailure(prepared);
 
         outgoing = prepared.attachments;
         // Kept as sent: the screened image without its metadata, and the
