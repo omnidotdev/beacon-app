@@ -4,6 +4,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import type { OutgoingAttachments } from "@/lib/api/types";
 import { getAuth } from "@/lib/auth/getAuth";
 import { signAttachmentReceipt } from "@/lib/chat/attachmentReceipt";
+import { RECEIPT_UNAVAILABLE } from "@/lib/chat/attachmentRefusal";
 
 /** What the browser sends: images and files, as base64 */
 interface AttachmentsInput {
@@ -34,13 +35,6 @@ const carriesPdf = (files: unknown): boolean =>
     (file) =>
       (file as { mediaType?: unknown } | null)?.mediaType === "application/pdf",
   );
-
-const UNAVAILABLE = {
-  ok: false,
-  code: "image_check_unavailable",
-  error:
-    "Attached images can't be checked right now. Try again in a moment, or send without them.",
-} as const;
 
 /**
  * Check a message's attachments before it is sent, with the checks every
@@ -98,7 +92,7 @@ export const prepareChatAttachments = createServerFn({ method: "POST" })
         console.error(
           "[attachments] BEACON_ATTACHMENT_SECRET not set in production; refusing attached images",
         );
-        return UNAVAILABLE;
+        return RECEIPT_UNAVAILABLE;
       }
     }
 
