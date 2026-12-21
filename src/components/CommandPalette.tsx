@@ -4,7 +4,7 @@ import { ShortcutsDialog } from "@omnidotdev/thornberry/shortcuts-dialog";
 import {
   GLOBAL_HOTKEYS,
   hotkeyLabel,
-  useHotkeys,
+  useHotkey,
 } from "@omnidotdev/thornberry/use-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -33,9 +33,9 @@ const CommandPalette = () => {
 
   const toggleTheme = () => setTheme(theme === "light" ? "dark" : "light");
 
-  // App-wide theme shortcut. react-hotkeys-hook ignores form fields by default,
-  // so this never fires while typing in the palette input or any other field
-  useHotkeys(GLOBAL_HOTKEYS.toggleTheme, toggleTheme);
+  // App-wide theme shortcut. A single key never fires while a form field has
+  // focus, so typing in the palette input or any other field is unaffected
+  useHotkey(GLOBAL_HOTKEYS.toggleTheme, toggleTheme);
 
   const commands: CommandAction[] = [
     {

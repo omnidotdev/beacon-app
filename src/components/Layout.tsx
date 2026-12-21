@@ -1,5 +1,5 @@
 import { LogoLockup } from "@omnidotdev/thornberry/logo-lockup";
-import { GLOBAL_HOTKEYS, useHotkeys } from "@omnidotdev/thornberry/use-hotkeys";
+import { GLOBAL_HOTKEYS, useHotkey } from "@omnidotdev/thornberry/use-hotkeys";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
@@ -9,8 +9,8 @@ function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  // `b` collapses the desktop rail, or opens and closes the mobile drawer
-  useHotkeys(GLOBAL_HOTKEYS.toggleSidebar, () => {
+  // `B` collapses the desktop rail, or opens and closes the mobile drawer
+  useHotkey(GLOBAL_HOTKEYS.toggleSidebar, () => {
     if (window.matchMedia("(min-width: 768px)").matches) {
       setSidebarCollapsed((collapsed) => !collapsed);
     } else {
