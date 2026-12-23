@@ -59,8 +59,11 @@ interface WsOutgoing {
     | "pong"
     | "connected"
     | "tool_start"
-    | "tool_result";
+    | "tool_result"
+    | "pushed";
   content?: string;
+  // The conversation whose history holds a pushed result, null when none
+  conversation_id?: string | null;
   message_id?: string;
   code?: string;
   message?: string;
@@ -381,9 +384,20 @@ function createGatewayClient(
         authWaiters = [];
         break;
 
+      case "pushed":
+        // A result the gateway delivered on its own (a scheduled run), even
+        // during a reply: never part of it. It belongs to the conversation
+        // the gateway kept it in, or else the one open
+        if (msg.content) {
+          for (const listener of pushedListeners) {
+            listener(msg.content, msg.conversation_id ?? sessionId);
+          }
+        }
+        break;
+
       case "chat_chunk":
-        // With no reply streaming, a chunk is a result the gateway delivered
-        // on its own (a scheduled run): a message of its own, kept out of
+        // Older gateways send a result delivered on their own as a chunk:
+        // with no reply streaming, it is a message of its own, kept out of
         // the next reply
         if (messageCallbacks.size === 0) {
           if (msg.content) {

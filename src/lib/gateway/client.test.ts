@@ -118,6 +118,53 @@ describe("a result the gateway delivers on its own", () => {
   });
 });
 
+describe("a pushed frame", () => {
+  it("is never part of the reply streaming when it arrives", async () => {
+    const pushed: [string, string | null][] = [];
+    const stop = getGatewayClient().onPushedMessage?.(
+      (content, conversationId) => pushed.push([content, conversationId]),
+    );
+    const socket = await connect("conv-3");
+
+    const turn = await send("conv-3", "Hi");
+    socket.receive({ type: "chat_chunk", content: "Hel" });
+    socket.receive({
+      type: "pushed",
+      conversation_id: "conv-3",
+      content: "Your weekly summary",
+    });
+    socket.receive({ type: "chat_chunk", content: "lo" });
+    socket.receive({ type: "chat_complete", message_id: "m3" });
+
+    expect(turn.reply()?.content).toBe("Hello");
+    expect(pushed).toEqual([["Your weekly summary", "conv-3"]]);
+    stop?.();
+  });
+
+  it("goes to the conversation the gateway kept it in", async () => {
+    const pushed: [string, string | null][] = [];
+    const stop = getGatewayClient().onPushedMessage?.(
+      (content, conversationId) => pushed.push([content, conversationId]),
+    );
+    const socket = await connect("conv-4");
+
+    // Kept in the chat open when the run started, since switched away from
+    socket.receive({
+      type: "pushed",
+      conversation_id: "conv-earlier",
+      content: "Done",
+    });
+    // Kept in no chat: it goes to the one open
+    socket.receive({ type: "pushed", conversation_id: null, content: "Also" });
+
+    expect(pushed).toEqual([
+      ["Done", "conv-earlier"],
+      ["Also", "conv-4"],
+    ]);
+    stop?.();
+  });
+});
+
 describe("a reply cut off by a lost connection", () => {
   it("never carries into the next reply", async () => {
     const first = await connect("conv-2");
