@@ -19,6 +19,7 @@ import type {
   PersonaListResponse,
   ProvidersResponse,
   ProviderType,
+  PushedMessageListener,
   SearchPersonasParams,
   SearchSkillsParams,
   Skill,
@@ -102,6 +103,8 @@ function createGatewayClient(
   let reconnectAttempts = 0;
   let wsAuthenticated = false;
   let streamingContent = "";
+  // Listeners for results the gateway delivers on its own (scheduled runs)
+  const pushedListeners = new Set<PushedMessageListener>();
   // Resolvers for code awaiting the gateway auth handshake result
   let authWaiters: ((ok: boolean) => void)[] = [];
   // A conversation the gateway refused to open (for example over the plan's
@@ -353,6 +356,8 @@ function createGatewayClient(
       cb.onError?.(reason);
     }
     messageCallbacks.clear();
+    // A reply cut off here is over, so none of it carries into the next one
+    streamingContent = "";
   }
 
   function disconnectWebSocket(): void {
@@ -377,7 +382,17 @@ function createGatewayClient(
         break;
 
       case "chat_chunk":
-        // Accumulate streaming content and route to active callbacks
+        // With no reply streaming, a chunk is a result the gateway delivered
+        // on its own (a scheduled run): a message of its own, kept out of
+        // the next reply
+        if (messageCallbacks.size === 0) {
+          if (msg.content) {
+            for (const listener of pushedListeners) {
+              listener(msg.content, sessionId);
+            }
+          }
+          break;
+        }
         if (msg.content) {
           streamingContent += msg.content;
         }
@@ -783,6 +798,13 @@ function createGatewayClient(
 
     disconnect(): void {
       disconnectWebSocket();
+    },
+
+    onPushedMessage(listener: PushedMessageListener): () => void {
+      pushedListeners.add(listener);
+      return () => {
+        pushedListeners.delete(listener);
+      };
     },
 
     // === Gateway-specific extensions ===
