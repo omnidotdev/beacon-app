@@ -301,8 +301,17 @@ export interface ApiClient {
   connect?(sessionId: string): void;
   disconnect?(): void;
   /**
-   * Listen for results the gateway delivers on its own into the open chat
-   * (a scheduled run's), each a message of its own. Returns the unsubscribe
+   * Listen for results the gateway delivers on its own (a scheduled run's),
+   * each a message of its own. Returns the unsubscribe
    */
-  onPushedMessage?(listener: (content: string) => void): () => void;
+  onPushedMessage?(listener: PushedMessageListener): () => void;
 }
+
+/**
+ * A result the gateway delivered on its own, with the conversation whose
+ * connection it arrived on (`null` when none is connected)
+ */
+export type PushedMessageListener = (
+  content: string,
+  conversationId: string | null,
+) => void;

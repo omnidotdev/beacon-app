@@ -111,16 +111,6 @@ export function useChat({
     }
   }, [conversationId, api]);
 
-  // Show a result the gateway delivers on its own (a scheduled run) as its
-  // own message in the open conversation
-  useEffect(() => {
-    if (!api.onPushedMessage) return;
-    return api.onPushedMessage((content) => {
-      const target = activeConversationRef.current;
-      if (target) void localDb.addMessage(target, "assistant", content);
-    });
-  }, [api]);
-
   // Always mark as connected — WebSocket connects lazily on first message
   useEffect(() => {
     setIsConnected(true);

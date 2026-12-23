@@ -19,6 +19,7 @@ import type {
   PersonaListResponse,
   ProvidersResponse,
   ProviderType,
+  PushedMessageListener,
   SearchPersonasParams,
   SearchSkillsParams,
   Skill,
@@ -30,7 +31,6 @@ import type {
 } from "../api/types";
 import { readJwtClaims } from "../auth/jwtClaims";
 import { isNative } from "../platform";
-import routeChatChunk from "./chatChunk";
 import {
   type ConnectionState,
   type DiscoveredGateway,
@@ -104,7 +104,7 @@ function createGatewayClient(
   let wsAuthenticated = false;
   let streamingContent = "";
   // Listeners for results the gateway delivers on its own (scheduled runs)
-  const pushedListeners = new Set<(content: string) => void>();
+  const pushedListeners = new Set<PushedMessageListener>();
   // Resolvers for code awaiting the gateway auth handshake result
   let authWaiters: ((ok: boolean) => void)[] = [];
   // A conversation the gateway refused to open (for example over the plan's
@@ -356,6 +356,8 @@ function createGatewayClient(
       cb.onError?.(reason);
     }
     messageCallbacks.clear();
+    // A reply cut off here is over, so none of it carries into the next one
+    streamingContent = "";
   }
 
   function disconnectWebSocket(): void {
@@ -379,22 +381,25 @@ function createGatewayClient(
         authWaiters = [];
         break;
 
-      case "chat_chunk": {
-        const route = routeChatChunk(
-          streamingContent,
-          msg.content,
-          messageCallbacks.size > 0,
-        );
-        if (route.kind === "pushed") {
-          for (const listener of pushedListeners) listener(route.content);
+      case "chat_chunk":
+        // With no reply streaming, a chunk is a result the gateway delivered
+        // on its own (a scheduled run): a message of its own, kept out of
+        // the next reply
+        if (messageCallbacks.size === 0) {
+          if (msg.content) {
+            for (const listener of pushedListeners) {
+              listener(msg.content, sessionId);
+            }
+          }
           break;
         }
-        if (route.kind === "reply") streamingContent = route.streaming;
+        if (msg.content) {
+          streamingContent += msg.content;
+        }
         for (const cb of messageCallbacks.values()) {
           cb.onToken?.(msg.content || "");
         }
         break;
-      }
 
       case "chat_complete":
         // Complete the message with accumulated content
@@ -795,7 +800,7 @@ function createGatewayClient(
       disconnectWebSocket();
     },
 
-    onPushedMessage(listener: (content: string) => void): () => void {
+    onPushedMessage(listener: PushedMessageListener): () => void {
       pushedListeners.add(listener);
       return () => {
         pushedListeners.delete(listener);

@@ -105,6 +105,11 @@ export async function createConversation(
   };
 }
 
+/** Whether a conversation is kept locally */
+export async function conversationExists(id: string): Promise<boolean> {
+  return (await db.conversations.get(id)) !== undefined;
+}
+
 export async function updateConversationTitle(
   id: string,
   title: string,

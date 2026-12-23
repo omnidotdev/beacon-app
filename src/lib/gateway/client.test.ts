@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { Message } from "../api/types";
 
 /** A WebSocket stand-in that opens at once and records what is sent */
@@ -27,11 +27,22 @@ class FakeSocket {
   receive(frame: object) {
     this.onmessage?.({ data: JSON.stringify(frame) });
   }
+
+  /** The connection drops */
+  drop() {
+    this.readyState = 3;
+    this.onclose?.();
+  }
 }
 
+const STUBBED = ["WebSocket", "window", "localStorage"] as const;
+const originals = new Map<string, PropertyDescriptor | undefined>();
 let getGatewayClient: typeof import("./client").getGatewayClient;
 
 beforeAll(async () => {
+  for (const name of STUBBED) {
+    originals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+  }
   const store = new Map<string, string>();
   Object.assign(globalThis, {
     WebSocket: FakeSocket,
@@ -45,31 +56,80 @@ beforeAll(async () => {
   ({ getGatewayClient } = await import("./client"));
 });
 
+afterAll(() => {
+  getGatewayClient().disconnect?.();
+  for (const name of STUBBED) {
+    const original = originals.get(name);
+    if (original) Object.defineProperty(globalThis, name, original);
+    else Reflect.deleteProperty(globalThis, name);
+  }
+});
+
+/** Connect the client to `conversationId` and confirm its sign-in */
+const connect = async (conversationId: string): Promise<FakeSocket> => {
+  getGatewayClient().connect?.(conversationId);
+  await Promise.resolve();
+  const socket = FakeSocket.last;
+  if (!socket) throw new Error("no socket opened");
+  socket.receive({ type: "connected", session_id: conversationId });
+  return socket;
+};
+
+/** Send `content` and resolve with the reply once the gateway completes it */
+const send = async (conversationId: string, content: string) => {
+  let reply: Message | null = null;
+  let failed: string | null = null;
+  await getGatewayClient().sendMessage(
+    conversationId,
+    content,
+    undefined,
+    (message) => {
+      reply = message;
+    },
+    (error) => {
+      failed = error;
+    },
+  );
+  return {
+    reply: () => reply as Message | null,
+    failed: () => failed as string | null,
+  };
+};
+
 describe("a result the gateway delivers on its own", () => {
   it("is its own message, never the start of the next reply", async () => {
-    const client = getGatewayClient();
-    const pushed: string[] = [];
-    client.onPushedMessage?.((content) => pushed.push(content));
-
-    client.connect?.("conv-1");
-    await Promise.resolve();
-    const socket = FakeSocket.last;
-    if (!socket) throw new Error("no socket opened");
-    socket.receive({ type: "connected", session_id: "conv-1" });
+    const pushed: [string, string | null][] = [];
+    const stop = getGatewayClient().onPushedMessage?.(
+      (content, conversationId) => pushed.push([content, conversationId]),
+    );
+    const socket = await connect("conv-1");
 
     // A scheduled run's result arrives while no reply is streaming
     socket.receive({ type: "chat_chunk", content: "Your daily summary" });
-    expect(pushed).toEqual(["Your daily summary"]);
+    expect(pushed).toEqual([["Your daily summary", "conv-1"]]);
 
     // The next reply holds only its own words
-    let reply: Message | null = null;
-    await client.sendMessage("conv-1", "Hi", undefined, (message) => {
-      reply = message;
-    });
+    const turn = await send("conv-1", "Hi");
     socket.receive({ type: "chat_chunk", content: "Hello" });
     socket.receive({ type: "chat_complete", message_id: "m1" });
-    expect(reply).not.toBeNull();
-    expect((reply as unknown as Message).content).toBe("Hello");
-    expect(pushed).toEqual(["Your daily summary"]);
+    expect(turn.reply()?.content).toBe("Hello");
+    expect(pushed).toEqual([["Your daily summary", "conv-1"]]);
+    stop?.();
+  });
+});
+
+describe("a reply cut off by a lost connection", () => {
+  it("never carries into the next reply", async () => {
+    const first = await connect("conv-2");
+    const cut = await send("conv-2", "Tell me a story");
+    first.receive({ type: "chat_chunk", content: "Once upon" });
+    first.drop();
+    expect(cut.failed()).toBe("Connection lost");
+
+    const second = await connect("conv-2");
+    const turn = await send("conv-2", "Try again");
+    second.receive({ type: "chat_chunk", content: "Hello" });
+    second.receive({ type: "chat_complete", message_id: "m2" });
+    expect(turn.reply()?.content).toBe("Hello");
   });
 });
