@@ -30,6 +30,7 @@ import type {
 } from "../api/types";
 import { readJwtClaims } from "../auth/jwtClaims";
 import { isNative } from "../platform";
+import routeChatChunk from "./chatChunk";
 import {
   type ConnectionState,
   type DiscoveredGateway,
@@ -102,6 +103,8 @@ function createGatewayClient(
   let reconnectAttempts = 0;
   let wsAuthenticated = false;
   let streamingContent = "";
+  // Listeners for results the gateway delivers on its own (scheduled runs)
+  const pushedListeners = new Set<(content: string) => void>();
   // Resolvers for code awaiting the gateway auth handshake result
   let authWaiters: ((ok: boolean) => void)[] = [];
   // A conversation the gateway refused to open (for example over the plan's
@@ -376,15 +379,22 @@ function createGatewayClient(
         authWaiters = [];
         break;
 
-      case "chat_chunk":
-        // Accumulate streaming content and route to active callbacks
-        if (msg.content) {
-          streamingContent += msg.content;
+      case "chat_chunk": {
+        const route = routeChatChunk(
+          streamingContent,
+          msg.content,
+          messageCallbacks.size > 0,
+        );
+        if (route.kind === "pushed") {
+          for (const listener of pushedListeners) listener(route.content);
+          break;
         }
+        if (route.kind === "reply") streamingContent = route.streaming;
         for (const cb of messageCallbacks.values()) {
           cb.onToken?.(msg.content || "");
         }
         break;
+      }
 
       case "chat_complete":
         // Complete the message with accumulated content
@@ -783,6 +793,13 @@ function createGatewayClient(
 
     disconnect(): void {
       disconnectWebSocket();
+    },
+
+    onPushedMessage(listener: (content: string) => void): () => void {
+      pushedListeners.add(listener);
+      return () => {
+        pushedListeners.delete(listener);
+      };
     },
 
     // === Gateway-specific extensions ===

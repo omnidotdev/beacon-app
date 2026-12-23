@@ -300,4 +300,9 @@ export interface ApiClient {
   // Connection management (for WebSocket cleanup)
   connect?(sessionId: string): void;
   disconnect?(): void;
+  /**
+   * Listen for results the gateway delivers on its own into the open chat
+   * (a scheduled run's), each a message of its own. Returns the unsubscribe
+   */
+  onPushedMessage?(listener: (content: string) => void): () => void;
 }
