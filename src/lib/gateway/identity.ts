@@ -65,21 +65,32 @@ async function generateIdentity(name: string): Promise<DeviceIdentity> {
   };
 }
 
+// The load in progress, shared so callers starting at once (the gateway
+// client and node registration) never create two identities
+let inflight: Promise<DeviceIdentity> | null = null;
+
 /**
  * Load identity from storage, or create a new one if it doesn't exist
  */
-export async function loadOrCreateIdentity(
+export function loadOrCreateIdentity(
   defaultName: string,
 ): Promise<DeviceIdentity> {
+  inflight ??= loadOrCreate(defaultName).finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+async function loadOrCreate(defaultName: string): Promise<DeviceIdentity> {
   // Load from secure storage (native) or localStorage (web)
-  const stored = await loadStoredIdentity();
+  const { identity: stored, keychainReadable } = await loadStoredIdentity();
   if (stored) {
     return stored;
   }
 
   // Generate new identity
   const identity = await generateIdentity(defaultName);
-  await saveIdentity(identity);
+  await saveIdentity(identity, keychainReadable);
 
   console.log(`[identity] Created new device identity: ${identity.deviceId}`);
   return identity;
@@ -89,50 +100,78 @@ export async function loadOrCreateIdentity(
 
 // On the native apps the identity, private key included, lives in the OS
 // keychain. An identity left in localStorage (where native apps kept it
-// before) moves into the keychain on first load, so the device keeps its ID.
-// If the platform has no usable keychain, the native app keeps using
-// localStorage rather than making a new identity on every launch. The web app
-// always uses localStorage
+// before) moves into the keychain on first load, so the device keeps its ID;
+// when both hold one, the keychain's wins and the localStorage copy goes. If
+// the keychain cannot be read, nothing is written to it (a read that failed
+// may still hide an identity there), and the native app uses localStorage
+// rather than making a new identity on every launch. The web app always uses
+// localStorage
 
-async function loadStoredIdentity(): Promise<DeviceIdentity | null> {
-  try {
-    if (hasSecureStorage()) {
-      const fromKeychain = await secureGet(IDENTITY_KEY).catch((error) => {
-        console.warn("[identity] Secure storage unavailable:", error);
-        return undefined;
-      });
-      if (fromKeychain) return JSON.parse(fromKeychain);
-
-      const legacy = localStorage.getItem(IDENTITY_KEY);
-      if (!legacy) return null;
-      // Keychain unavailable: keep the identity where it is
-      if (fromKeychain === undefined) return JSON.parse(legacy);
-
-      const identity: DeviceIdentity = JSON.parse(legacy);
-      try {
-        await secureSet(IDENTITY_KEY, legacy);
-        localStorage.removeItem(IDENTITY_KEY);
-        console.log("[identity] Moved the device identity to secure storage");
-      } catch (error) {
-        console.warn("[identity] Could not move the identity:", error);
-      }
-      return identity;
-    }
-
-    const stored = localStorage.getItem(IDENTITY_KEY);
-    if (stored) return JSON.parse(stored);
-  } catch (error) {
-    console.warn("[identity] Failed to load stored identity:", error);
-  }
-
-  return null;
+interface StoredIdentity {
+  identity: DeviceIdentity | null;
+  /** Whether the keychain answered, so a new identity may be written to it */
+  keychainReadable: boolean;
 }
 
-async function saveIdentity(identity: DeviceIdentity): Promise<void> {
+async function loadStoredIdentity(): Promise<StoredIdentity> {
+  if (!hasSecureStorage()) {
+    return { identity: readLocal(), keychainReadable: false };
+  }
+
+  let fromKeychain: string | null;
+  try {
+    fromKeychain = await secureGet(IDENTITY_KEY);
+  } catch (error) {
+    console.warn("[identity] Secure storage unavailable:", error);
+    return { identity: readLocal(), keychainReadable: false };
+  }
+
+  if (fromKeychain) {
+    // An older copy in localStorage is stale next to the keychain's
+    localStorage.removeItem(IDENTITY_KEY);
+    return { identity: parse(fromKeychain), keychainReadable: true };
+  }
+
+  const legacy = localStorage.getItem(IDENTITY_KEY);
+  const identity = legacy ? parse(legacy) : null;
+  if (legacy && identity) {
+    try {
+      await secureSet(IDENTITY_KEY, legacy);
+      localStorage.removeItem(IDENTITY_KEY);
+      console.log("[identity] Moved the device identity to secure storage");
+    } catch (error) {
+      console.warn("[identity] Could not move the identity:", error);
+    }
+  }
+  return { identity, keychainReadable: true };
+}
+
+function readLocal(): DeviceIdentity | null {
+  const stored = localStorage.getItem(IDENTITY_KEY);
+  return stored ? parse(stored) : null;
+}
+
+function parse(serialized: string): DeviceIdentity | null {
+  try {
+    return JSON.parse(serialized);
+  } catch (error) {
+    console.warn("[identity] Failed to load stored identity:", error);
+    return null;
+  }
+}
+
+/**
+ * Save `identity`: in the keychain when it answered the read, otherwise (on
+ * the web, or a native app whose keychain failed) in localStorage
+ */
+async function saveIdentity(
+  identity: DeviceIdentity,
+  useKeychain: boolean,
+): Promise<void> {
   try {
     const serialized = JSON.stringify(identity);
 
-    if (hasSecureStorage()) {
+    if (useKeychain) {
       try {
         await secureSet(IDENTITY_KEY, serialized);
         return;
