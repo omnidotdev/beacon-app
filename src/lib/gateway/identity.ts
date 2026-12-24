@@ -87,7 +87,6 @@ export function loadOrCreateIdentity(
 /**
  * Forget the identity loaded this run, so the next load reads storage again
  * (a fresh launch, in tests)
- * @knipignore
  */
 export function forgetLoadedIdentity(): void {
   identityLoad = null;
