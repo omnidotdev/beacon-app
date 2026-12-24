@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 const keychain = new Map<string, string>();
 let keychainWorks = true;
 
+// Keep the real module's other exports: the mock applies to every test file,
+// and other Tauri modules import them
+const tauriCore = await import("@tauri-apps/api/core");
+
 mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
   invoke: async (command: string, args: { key: string; value?: string }) => {
     if (!keychainWorks) throw new Error("secure storage unavailable");
     if (command === "get_secure_storage") return keychain.get(args.key) ?? null;
