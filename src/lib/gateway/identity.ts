@@ -65,9 +65,11 @@ async function generateIdentity(name: string): Promise<DeviceIdentity> {
   };
 }
 
-// The load in progress, shared so callers starting at once (the gateway
-// client and node registration) never create two identities
-let inflight: Promise<DeviceIdentity> | null = null;
+// The identity for this run: loaded once and shared, so callers starting at
+// once (the gateway client and node registration) never create two
+// identities, and the keychain is read once per run. A failed load is not
+// kept, so the next call tries again
+let identityLoad: Promise<DeviceIdentity> | null = null;
 
 /**
  * Load identity from storage, or create a new one if it doesn't exist
@@ -75,10 +77,20 @@ let inflight: Promise<DeviceIdentity> | null = null;
 export function loadOrCreateIdentity(
   defaultName: string,
 ): Promise<DeviceIdentity> {
-  inflight ??= loadOrCreate(defaultName).finally(() => {
-    inflight = null;
+  identityLoad ??= loadOrCreate(defaultName).catch((error: unknown) => {
+    identityLoad = null;
+    throw error;
   });
-  return inflight;
+  return identityLoad;
+}
+
+/**
+ * Forget the identity loaded this run, so the next load reads storage again
+ * (a fresh launch, in tests)
+ * @knipignore
+ */
+export function forgetLoadedIdentity(): void {
+  identityLoad = null;
 }
 
 async function loadOrCreate(defaultName: string): Promise<DeviceIdentity> {
@@ -126,11 +138,15 @@ async function loadStoredIdentity(): Promise<StoredIdentity> {
     return { identity: readLocal(), keychainReadable: false };
   }
 
-  if (fromKeychain) {
+  const inKeychain = fromKeychain ? parse(fromKeychain) : null;
+  if (inKeychain) {
     // An older copy in localStorage is stale next to the keychain's
     localStorage.removeItem(IDENTITY_KEY);
-    return { identity: parse(fromKeychain), keychainReadable: true };
+    return { identity: inKeychain, keychainReadable: true };
   }
+
+  // Nothing usable in the keychain (absent, or an entry that does not parse,
+  // which the copy below replaces): keep a localStorage copy
 
   const legacy = localStorage.getItem(IDENTITY_KEY);
   const identity = legacy ? parse(legacy) : null;
@@ -151,13 +167,20 @@ function readLocal(): DeviceIdentity | null {
   return stored ? parse(stored) : null;
 }
 
+/** The identity in `serialized`, or null when it is not a whole identity */
 function parse(serialized: string): DeviceIdentity | null {
   try {
-    return JSON.parse(serialized);
+    const identity: Partial<DeviceIdentity> | null = JSON.parse(serialized);
+    const whole =
+      typeof identity?.deviceId === "string" &&
+      typeof identity.publicKey === "string" &&
+      typeof identity.privateKey === "string";
+    if (whole) return identity as DeviceIdentity;
+    console.warn("[identity] Stored identity is incomplete, ignoring it");
   } catch (error) {
     console.warn("[identity] Failed to load stored identity:", error);
-    return null;
   }
+  return null;
 }
 
 /**
