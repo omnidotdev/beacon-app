@@ -97,12 +97,13 @@ async function loadStoredIdentity(): Promise<DeviceIdentity | null> {
       if (stored) {
         return JSON.parse(stored);
       }
-    } else {
-      // Use localStorage
-      const stored = localStorage.getItem(IDENTITY_KEY);
-      if (stored) {
-        return JSON.parse(stored);
-      }
+    }
+
+    // Web storage, also where a native app saves its identity when secure
+    // storage is not available
+    const stored = localStorage.getItem(IDENTITY_KEY);
+    if (stored) {
+      return JSON.parse(stored);
     }
   } catch (error) {
     console.warn("[identity] Failed to load stored identity:", error);
