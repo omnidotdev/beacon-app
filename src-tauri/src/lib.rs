@@ -16,12 +16,13 @@ use tokio::sync::RwLock;
 
 mod commands;
 mod gateway;
+mod secure_storage;
 
 use commands::{
     // Gateway management
     get_gateway_status, start_gateway, stop_gateway,
     // Storage commands
-    get_secure_storage, set_secure_storage,
+    delete_secure_storage, get_secure_storage, set_secure_storage,
 };
 
 /// Gateway connection state
@@ -136,6 +137,7 @@ pub fn run() {
             // Secure storage
             get_secure_storage,
             set_secure_storage,
+            delete_secure_storage,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

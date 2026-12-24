@@ -5,6 +5,7 @@
 // On cloud deployment (beacon.omni.dev), auto-connects to Omni's hosted gateway
 
 import { getCloudGatewayUrl, isCloudDeployment } from "../api";
+import { isNative } from "../platform";
 
 export interface DiscoveredGateway {
   // Unique identifier for this gateway
@@ -106,7 +107,7 @@ class GatewayDiscovery {
     }
 
     // Start mDNS discovery on native platforms
-    if (typeof window !== "undefined" && "__TAURI__" in window) {
+    if (isNative()) {
       this.mdnsBrowser = new MdnsBrowser((gateway) => {
         this.discoveredGateways.set(gateway.id, gateway);
         this.notifyListeners();

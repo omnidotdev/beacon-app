@@ -8,6 +8,9 @@ import * as ed from "@noble/ed25519";
 // Use sha512 for ed25519
 import { sha512 } from "@noble/hashes/sha2.js";
 
+import { isNative } from "../platform";
+import { hasSecureStorage, secureGet, secureSet } from "../secureStorage";
+
 ed.etc.sha512Sync = (...m) => sha512(ed.etc.concatBytes(...m));
 
 // Storage keys
@@ -68,7 +71,7 @@ async function generateIdentity(name: string): Promise<DeviceIdentity> {
 export async function loadOrCreateIdentity(
   defaultName: string,
 ): Promise<DeviceIdentity> {
-  // Try to load from localStorage (web) or secure storage (native)
+  // Load from secure storage (native) or localStorage (web)
   const stored = await loadStoredIdentity();
   if (stored) {
     return stored;
@@ -84,26 +87,40 @@ export async function loadOrCreateIdentity(
 
 // === Storage helpers ===
 
+// On the native apps the identity, private key included, lives in the OS
+// keychain. An identity left in localStorage (where native apps kept it
+// before) moves into the keychain on first load, so the device keeps its ID.
+// If the platform has no usable keychain, the native app keeps using
+// localStorage rather than making a new identity on every launch. The web app
+// always uses localStorage
+
 async function loadStoredIdentity(): Promise<DeviceIdentity | null> {
   try {
-    // Check if we're in Tauri
-    if (typeof window !== "undefined" && "__TAURI__" in window) {
-      // Use Tauri secure storage
-      const { invoke } = await import("@tauri-apps/api/core");
-      const stored = await invoke<string | null>("get_secure_storage", {
-        key: IDENTITY_KEY,
-      }).catch(() => null);
+    if (hasSecureStorage()) {
+      const fromKeychain = await secureGet(IDENTITY_KEY).catch((error) => {
+        console.warn("[identity] Secure storage unavailable:", error);
+        return undefined;
+      });
+      if (fromKeychain) return JSON.parse(fromKeychain);
 
-      if (stored) {
-        return JSON.parse(stored);
+      const legacy = localStorage.getItem(IDENTITY_KEY);
+      if (!legacy) return null;
+      // Keychain unavailable: keep the identity where it is
+      if (fromKeychain === undefined) return JSON.parse(legacy);
+
+      const identity: DeviceIdentity = JSON.parse(legacy);
+      try {
+        await secureSet(IDENTITY_KEY, legacy);
+        localStorage.removeItem(IDENTITY_KEY);
+        console.log("[identity] Moved the device identity to secure storage");
+      } catch (error) {
+        console.warn("[identity] Could not move the identity:", error);
       }
-    } else {
-      // Use localStorage
-      const stored = localStorage.getItem(IDENTITY_KEY);
-      if (stored) {
-        return JSON.parse(stored);
-      }
+      return identity;
     }
+
+    const stored = localStorage.getItem(IDENTITY_KEY);
+    if (stored) return JSON.parse(stored);
   } catch (error) {
     console.warn("[identity] Failed to load stored identity:", error);
   }
@@ -115,19 +132,16 @@ async function saveIdentity(identity: DeviceIdentity): Promise<void> {
   try {
     const serialized = JSON.stringify(identity);
 
-    if (typeof window !== "undefined" && "__TAURI__" in window) {
-      // Use Tauri secure storage
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("set_secure_storage", {
-        key: IDENTITY_KEY,
-        value: serialized,
-      }).catch(() => {
-        // Fall back to localStorage if secure storage isn't available
-        localStorage.setItem(IDENTITY_KEY, serialized);
-      });
-    } else {
-      localStorage.setItem(IDENTITY_KEY, serialized);
+    if (hasSecureStorage()) {
+      try {
+        await secureSet(IDENTITY_KEY, serialized);
+        return;
+      } catch (error) {
+        // No usable keychain: keep the identity, so the device keeps its ID
+        console.warn("[identity] Secure storage unavailable:", error);
+      }
     }
+    localStorage.setItem(IDENTITY_KEY, serialized);
   } catch (error) {
     console.error("[identity] Failed to save identity:", error);
     throw error;
@@ -157,7 +171,7 @@ function detectPlatform(): string {
     return "server";
   }
 
-  if ("__TAURI__" in window) {
+  if (isNative()) {
     // Get more specific platform from Tauri
     const userAgent = navigator.userAgent.toLowerCase();
     if (userAgent.includes("mac")) return "macos";
