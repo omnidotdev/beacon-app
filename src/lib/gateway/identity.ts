@@ -8,6 +8,9 @@ import * as ed from "@noble/ed25519";
 // Use sha512 for ed25519
 import { sha512 } from "@noble/hashes/sha2.js";
 
+import { isNative } from "../platform";
+import { hasSecureStorage, secureGet, secureSet } from "../secureStorage";
+
 ed.etc.sha512Sync = (...m) => sha512(ed.etc.concatBytes(...m));
 
 // Storage keys
@@ -62,21 +65,43 @@ async function generateIdentity(name: string): Promise<DeviceIdentity> {
   };
 }
 
+// The identity for this run: loaded once and shared, so callers starting at
+// once (the gateway client and node registration) never create two
+// identities, and the keychain is read once per run. A failed load is not
+// kept, so the next call tries again
+let identityLoad: Promise<DeviceIdentity> | null = null;
+
 /**
  * Load identity from storage, or create a new one if it doesn't exist
  */
-export async function loadOrCreateIdentity(
+export function loadOrCreateIdentity(
   defaultName: string,
 ): Promise<DeviceIdentity> {
-  // Try to load from localStorage (web) or secure storage (native)
-  const stored = await loadStoredIdentity();
+  identityLoad ??= loadOrCreate(defaultName).catch((error: unknown) => {
+    identityLoad = null;
+    throw error;
+  });
+  return identityLoad;
+}
+
+/**
+ * Forget the identity loaded this run, so the next load reads storage again
+ * (a fresh launch, in tests)
+ */
+export function forgetLoadedIdentity(): void {
+  identityLoad = null;
+}
+
+async function loadOrCreate(defaultName: string): Promise<DeviceIdentity> {
+  // Load from secure storage (native) or localStorage (web)
+  const { identity: stored, keychainReadable } = await loadStoredIdentity();
   if (stored) {
     return stored;
   }
 
   // Generate new identity
   const identity = await generateIdentity(defaultName);
-  await saveIdentity(identity);
+  await saveIdentity(identity, keychainReadable);
 
   console.log(`[identity] Created new device identity: ${identity.deviceId}`);
   return identity;
@@ -84,50 +109,100 @@ export async function loadOrCreateIdentity(
 
 // === Storage helpers ===
 
-async function loadStoredIdentity(): Promise<DeviceIdentity | null> {
-  try {
-    // Check if we're in Tauri
-    if (typeof window !== "undefined" && "__TAURI__" in window) {
-      // Use Tauri secure storage
-      const { invoke } = await import("@tauri-apps/api/core");
-      const stored = await invoke<string | null>("get_secure_storage", {
-        key: IDENTITY_KEY,
-      }).catch(() => null);
+// On the native apps the identity, private key included, lives in the OS
+// keychain. An identity left in localStorage (where native apps kept it
+// before) moves into the keychain on first load, so the device keeps its ID;
+// when both hold one, the keychain's wins and the localStorage copy goes. If
+// the keychain cannot be read, nothing is written to it (a read that failed
+// may still hide an identity there), and the native app uses localStorage
+// rather than making a new identity on every launch. The web app always uses
+// localStorage
 
-      if (stored) {
-        return JSON.parse(stored);
-      }
-    } else {
-      // Use localStorage
-      const stored = localStorage.getItem(IDENTITY_KEY);
-      if (stored) {
-        return JSON.parse(stored);
-      }
+interface StoredIdentity {
+  identity: DeviceIdentity | null;
+  /** Whether the keychain answered, so a new identity may be written to it */
+  keychainReadable: boolean;
+}
+
+async function loadStoredIdentity(): Promise<StoredIdentity> {
+  if (!hasSecureStorage()) {
+    return { identity: readLocal(), keychainReadable: false };
+  }
+
+  let fromKeychain: string | null;
+  try {
+    fromKeychain = await secureGet(IDENTITY_KEY);
+  } catch (error) {
+    console.warn("[identity] Secure storage unavailable:", error);
+    return { identity: readLocal(), keychainReadable: false };
+  }
+
+  const inKeychain = fromKeychain ? parse(fromKeychain) : null;
+  if (inKeychain) {
+    // An older copy in localStorage is stale next to the keychain's
+    localStorage.removeItem(IDENTITY_KEY);
+    return { identity: inKeychain, keychainReadable: true };
+  }
+
+  // Nothing usable in the keychain (absent, or an entry that does not parse,
+  // which the copy below replaces): keep a localStorage copy
+
+  const legacy = localStorage.getItem(IDENTITY_KEY);
+  const identity = legacy ? parse(legacy) : null;
+  if (legacy && identity) {
+    try {
+      await secureSet(IDENTITY_KEY, legacy);
+      localStorage.removeItem(IDENTITY_KEY);
+      console.log("[identity] Moved the device identity to secure storage");
+    } catch (error) {
+      console.warn("[identity] Could not move the identity:", error);
     }
+  }
+  return { identity, keychainReadable: true };
+}
+
+function readLocal(): DeviceIdentity | null {
+  const stored = localStorage.getItem(IDENTITY_KEY);
+  return stored ? parse(stored) : null;
+}
+
+/** The identity in `serialized`, or null when it is not a whole identity */
+function parse(serialized: string): DeviceIdentity | null {
+  try {
+    const identity: Partial<DeviceIdentity> | null = JSON.parse(serialized);
+    const whole =
+      typeof identity?.deviceId === "string" &&
+      typeof identity.publicKey === "string" &&
+      typeof identity.privateKey === "string";
+    if (whole) return identity as DeviceIdentity;
+    console.warn("[identity] Stored identity is incomplete, ignoring it");
   } catch (error) {
     console.warn("[identity] Failed to load stored identity:", error);
   }
-
   return null;
 }
 
-async function saveIdentity(identity: DeviceIdentity): Promise<void> {
+/**
+ * Save `identity`: in the keychain when it answered the read, otherwise (on
+ * the web, or a native app whose keychain failed) in localStorage
+ */
+async function saveIdentity(
+  identity: DeviceIdentity,
+  useKeychain: boolean,
+): Promise<void> {
   try {
     const serialized = JSON.stringify(identity);
 
-    if (typeof window !== "undefined" && "__TAURI__" in window) {
-      // Use Tauri secure storage
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("set_secure_storage", {
-        key: IDENTITY_KEY,
-        value: serialized,
-      }).catch(() => {
-        // Fall back to localStorage if secure storage isn't available
-        localStorage.setItem(IDENTITY_KEY, serialized);
-      });
-    } else {
-      localStorage.setItem(IDENTITY_KEY, serialized);
+    if (useKeychain) {
+      try {
+        await secureSet(IDENTITY_KEY, serialized);
+        return;
+      } catch (error) {
+        // No usable keychain: keep the identity, so the device keeps its ID
+        console.warn("[identity] Secure storage unavailable:", error);
+      }
     }
+    localStorage.setItem(IDENTITY_KEY, serialized);
   } catch (error) {
     console.error("[identity] Failed to save identity:", error);
     throw error;
@@ -157,7 +232,7 @@ function detectPlatform(): string {
     return "server";
   }
 
-  if ("__TAURI__" in window) {
+  if (isNative()) {
     // Get more specific platform from Tauri
     const userAgent = navigator.userAgent.toLowerCase();
     if (userAgent.includes("mac")) return "macos";

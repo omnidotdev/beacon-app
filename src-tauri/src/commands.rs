@@ -6,13 +6,12 @@
 //! - Secure storage for device identity
 //! - Native OS integrations
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::{gateway, AppState, GatewayState};
+use crate::{gateway, secure_storage, AppState, GatewayState};
 
 // === Gateway Management ===
 
@@ -109,28 +108,42 @@ pub async fn stop_gateway(state: State<'_, Arc<AppState>>) -> Result<(), String>
 
 // === Secure Storage ===
 
-// Simple in-memory storage for now
-// In production, use the platform's keychain
-static SECURE_STORAGE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, String>>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
-
-/// Get a value from secure storage
+/// Get a value from the OS keychain, `None` when nothing is stored
+///
+/// # Errors
+///
+/// Fails when the platform has no usable keychain, so the app can fall back
 #[tauri::command]
 pub async fn get_secure_storage(key: String) -> Result<Option<String>, String> {
-    let storage = SECURE_STORAGE
-        .lock()
-        .map_err(|e| format!("storage lock failed: {e}"))?;
-
-    Ok(storage.get(&key).cloned())
+    off_runtime(move || secure_storage::get(&key)).await
 }
 
-/// Set a value in secure storage
+/// Store a value in the OS keychain, replacing any value already there
+///
+/// # Errors
+///
+/// Fails when the platform has no usable keychain, so the app can fall back
 #[tauri::command]
 pub async fn set_secure_storage(key: String, value: String) -> Result<(), String> {
-    let mut storage = SECURE_STORAGE
-        .lock()
-        .map_err(|e| format!("storage lock failed: {e}"))?;
+    off_runtime(move || secure_storage::set(&key, &value)).await
+}
 
-    storage.insert(key, value);
-    Ok(())
+/// Remove a value from the OS keychain; removing one that is absent succeeds
+///
+/// # Errors
+///
+/// Fails when the platform has no usable keychain
+#[tauri::command]
+pub async fn delete_secure_storage(key: String) -> Result<(), String> {
+    off_runtime(move || secure_storage::delete(&key)).await
+}
+
+/// Run a blocking keychain call on the blocking pool, since it can wait on a
+/// system prompt or D-Bus and would otherwise stall the async runtime
+async fn off_runtime<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(call)
+        .await
+        .map_err(|e| format!("secure storage task failed: {e}"))?
 }
