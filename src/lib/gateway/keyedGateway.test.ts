@@ -59,6 +59,9 @@ const requests: { url: string; headers: Headers }[] = [];
 let acceptedKey = "operator-key";
 /** Run while a request is in flight, before the gateway answers */
 let whileInFlight: (() => Promise<void>) | null = null;
+/** How something other than the gateway answers a request without a key */
+let keylessAnswer: (() => Response) | null = null;
+const session = new Map<string, string>();
 
 const STUBBED = [
   "WebSocket",
@@ -83,12 +86,14 @@ beforeAll(async () => {
   Object.assign(globalThis, {
     WebSocket: FakeSocket,
     window: win,
-    sessionStorage: storage(new Map()),
+    sessionStorage: storage(session),
     localStorage: storage(new Map()),
     fetch: async (input: string, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
       requests.push({ url: input, headers });
       await whileInFlight?.();
+      if (keylessAnswer && !headers.has("Authorization"))
+        return keylessAnswer();
       if (headers.get("Authorization") !== `Bearer ${acceptedKey}`)
         return new Response("", { status: 401 });
       return Response.json({
@@ -119,6 +124,8 @@ beforeEach(async () => {
   Reflect.deleteProperty(win, "__TAURI_INTERNALS__");
   acceptedKey = "operator-key";
   whileInFlight = null;
+  keylessAnswer = null;
+  client.setTokenRefresher?.(null);
   client.setAccessToken?.("sign-in-token");
   await keys.saveGatewayKey(GATEWAY, "operator-key");
   await discovery.connectTo(GATEWAY);
@@ -305,5 +312,105 @@ describe("node registration on a keyed gateway", () => {
     await Bun.sleep(10);
     expectKeyRequired();
     discovery.disconnect();
+  });
+});
+
+describe("a chat send refused while a sign-in token could be refreshed", () => {
+  it("never falls back to the sign-in token", async () => {
+    client.setTokenRefresher?.(async () => "fresh-sign-in-token");
+    let failed: string | null = null;
+    const sending = client.sendMessage(
+      "conv-refresh",
+      "Hi",
+      undefined,
+      undefined,
+      (error) => {
+        failed = error;
+      },
+    );
+    await Bun.sleep(10);
+    const [socket] = FakeSocket.all;
+    socket?.receive({
+      type: "error",
+      code: "auth_required",
+      message: "This gateway needs its API key.",
+    });
+    socket?.drop();
+    await sending;
+    expect(failed as string | null).toBe("This gateway needs its API key.");
+
+    // Past the first reconnect delay, still only the socket that sent the key
+    await Bun.sleep(1100);
+    const opened = FakeSocket.all.filter((s) =>
+      s.url.endsWith("/conv-refresh"),
+    );
+    expect(opened).toHaveLength(1);
+    expect(
+      opened.flatMap((s) => s.sent.map((frame) => JSON.parse(frame).token)),
+    ).not.toContain("fresh-sign-in-token");
+  });
+});
+
+describe("a connect in flight when a key is saved", () => {
+  it("keeps the new key when the older keyless probe is refused", async () => {
+    await keys.forgetGatewayKey(GATEWAY);
+    whileInFlight = async () => {
+      whileInFlight = null;
+      await keys.saveGatewayKey(GATEWAY, "operator-key");
+    };
+    await discovery.connectTo(GATEWAY);
+    expect(keys.cachedGatewayKey(GATEWAY)).toBe("operator-key");
+  });
+});
+
+describe("skipping Setup for a gateway that asks for its key", () => {
+  it("is not undone, while a new refusal still asks again", async () => {
+    rotateKey();
+    await expect(client.getConversations()).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    expectKeyRequired();
+
+    // The app opens after Skip with the gateway still asking
+    const asked: (string | undefined)[] = [];
+    const stop = discovery.onKeyRequired((url) => asked.push(url));
+    expect(asked).toEqual([]);
+
+    // Entering the new key and having it refused later asks again
+    await keys.saveGatewayKey(GATEWAY, "rotated-key");
+    await discovery.connectTo(GATEWAY);
+    acceptedKey = "rotated-again";
+    await expect(client.getConversations()).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    expect(asked).toEqual([GATEWAY]);
+    stop();
+  });
+});
+
+describe("something other than the gateway answering without the key", () => {
+  it("never wipes the stored key when the answer is not a gateway", async () => {
+    keylessAnswer = () =>
+      new Response("<html>Sign in to the network</html>", {
+        headers: { "Content-Type": "text/html" },
+      });
+    await discovery.connectTo(GATEWAY);
+    expect(discovery.getState().status).toBe("error");
+    expect([...session.values()]).toContain("operator-key");
+    expect(keys.cachedGatewayKey(GATEWAY)).toBe("operator-key");
+  });
+
+  it("only sets the key aside when another gateway answers", async () => {
+    keylessAnswer = () => Response.json({ device_id: "someone-else" });
+    await discovery.connectTo(GATEWAY);
+    expect(keys.cachedGatewayKey(GATEWAY)).toBeNull();
+    expect([...session.values()]).toContain("operator-key");
+  });
+
+  it("forgets the key once the known gateway answers without it", async () => {
+    keylessAnswer = () => Response.json({ device_id: "gw-keyed" });
+    await discovery.connectTo(GATEWAY);
+    expect(keys.cachedGatewayKey(GATEWAY)).toBeNull();
+    expect([...session.values()]).not.toContain("operator-key");
   });
 });

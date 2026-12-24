@@ -108,7 +108,7 @@ function detectOsPlatform(): string {
 type NodeRegistrationConfig = {
   // Gateway base URL (e.g. "http://localhost:18790")
   gatewayUrl: string;
-  // Reconnect delay in ms (doubles on each attempt)
+  // Reconnect delay in ms (multiplied by the attempt number)
   reconnectDelay?: number;
   // Maximum reconnect attempts before giving up
   maxReconnectAttempts?: number;

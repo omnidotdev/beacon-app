@@ -19,6 +19,8 @@ export const Route = createFileRoute("/_public/pair")({
 interface PairingState {
   step: "enter-url" | "enter-code" | "success" | "error";
   gatewayUrl?: string;
+  /** Whether the gateway asked for its key, so pairing sends it */
+  keyed?: boolean;
   error?: string;
 }
 
@@ -41,11 +43,14 @@ function PairPage() {
         url = `http://${url}`;
       }
 
-      // Test connection to gateway, with its key if it has one stored
-      await loadGatewayKey(url);
-      const response = await fetch(`${url}/api/pair/gateway`, {
-        headers: gatewayAuthHeaders(url),
-      });
+      // Test connection to gateway, sending its stored key only if the
+      // gateway asks for one
+      const probeUrl = `${url}/api/pair/gateway`;
+      let response = await fetch(probeUrl);
+      const keyed = response.status === 401;
+      if (keyed && (await loadGatewayKey(url))) {
+        response = await fetch(probeUrl, { headers: gatewayAuthHeaders(url) });
+      }
       if (response.status === 401) {
         throw new Error(
           "This gateway needs its API key. Connect to it from Setup with its key first.",
@@ -55,7 +60,7 @@ function PairPage() {
         throw new Error("Gateway not reachable");
       }
 
-      setState({ step: "enter-code", gatewayUrl: url });
+      setState({ step: "enter-code", gatewayUrl: url, keyed });
     } catch (e) {
       setState({
         step: "error",
@@ -80,7 +85,9 @@ function PairPage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(state.gatewayUrl ? gatewayAuthHeaders(state.gatewayUrl) : {}),
+          ...(state.gatewayUrl && state.keyed
+            ? gatewayAuthHeaders(state.gatewayUrl)
+            : {}),
         },
         body: JSON.stringify({
           code: pairingCode.toUpperCase(),

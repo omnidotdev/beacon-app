@@ -8,9 +8,10 @@ import { getCloudGatewayUrl, isCloudDeployment } from "../api";
 import { isNative } from "../platform";
 import {
   cachedGatewayKey,
-  forgetGatewayKey,
+  forgetRefusedGatewayKey,
   GatewayKeyRequiredError,
   loadGatewayKey,
+  setGatewayKeyAsideForRun,
 } from "./gatewayKey";
 
 export interface DiscoveredGateway {
@@ -87,6 +88,31 @@ class GatewayDiscovery {
     this.listeners.add(callback);
     callback(this.connectionState);
     return () => this.listeners.delete(callback);
+  }
+
+  /**
+   * Call `callback` each time a gateway newly asks for its key. A state that
+   * already asked when this was called does not count, so a user who chose to
+   * skip Setup is not sent back by the state they skipped
+   */
+  onKeyRequired(callback: (url: string | undefined) => void): () => void {
+    const asks = (
+      state: ConnectionState,
+    ): state is Extract<ConnectionState, { status: "error" }> =>
+      state.status === "error" && state.code === "key_required";
+    let asked = asks(this.connectionState);
+    const listener = (state: ConnectionState) => {
+      if (asks(state)) {
+        if (!asked) callback(state.url);
+        asked = true;
+      } else {
+        asked = false;
+      }
+    };
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   /**
@@ -189,14 +215,13 @@ class GatewayDiscovery {
     await loadGatewayKey(normalizedUrl);
 
     // Check if we already know this gateway
-    let gateway = Array.from(this.discoveredGateways.values()).find(
-      (g) => g.url === normalizedUrl,
-    );
+    const known = this.knownGateway(normalizedUrl);
+    let gateway = known;
 
     if (!gateway) {
       // Probe the gateway to get info
       try {
-        gateway = await probeGateway(normalizedUrl);
+        gateway = await probeGateway(normalizedUrl, known);
         this.discoveredGateways.set(gateway.id, gateway);
       } catch (error) {
         this.setState(
@@ -214,7 +239,7 @@ class GatewayDiscovery {
 
     // Try to verify the gateway is reachable
     try {
-      await probeGateway(normalizedUrl);
+      await probeGateway(normalizedUrl, known);
       this.setState({ status: "connected", gateway });
 
       // Save as last used
@@ -244,7 +269,10 @@ class GatewayDiscovery {
   ): Promise<DiscoveredGateway> {
     const normalizedUrl = normalizeGatewayUrl(url);
     await loadGatewayKey(normalizedUrl);
-    const gateway = await probeGateway(normalizedUrl);
+    const gateway = await probeGateway(
+      normalizedUrl,
+      this.knownGateway(normalizedUrl),
+    );
 
     if (name) {
       gateway.name = name;
@@ -255,6 +283,13 @@ class GatewayDiscovery {
     await saveGateway(gateway);
 
     return gateway;
+  }
+
+  /** The gateway already known (saved or discovered) at `url` */
+  private knownGateway(url: string): DiscoveredGateway | undefined {
+    return Array.from(this.discoveredGateways.values()).find(
+      (g) => g.url === url,
+    );
   }
 
   /**
@@ -271,9 +306,9 @@ class GatewayDiscovery {
    * late refusal of a key already replaced by a newer one changes nothing
    */
   async keyRefused(url: string, refusedKey: string): Promise<void> {
-    if (cachedGatewayKey(url) !== refusedKey) return;
-    await forgetGatewayKey(url);
-    this.setState(keyRequiredState(url));
+    if (await forgetRefusedGatewayKey(url, refusedKey)) {
+      this.setState(keyRequiredState(url));
+    }
   }
 
   private setState(state: ConnectionState): void {
@@ -364,10 +399,16 @@ function getProbeUrl(gatewayUrl: string): string {
 /**
  * Probe the gateway at `url`, sending its stored key only when the gateway
  * asks for one. A gateway that answers without a key has none, so a stored
- * key is forgotten: it would otherwise replace the sign-in token there and
- * turn off node registration
+ * key is not used there: it would otherwise replace the sign-in token and
+ * change node registration. The key is removed from storage only when the
+ * answer is the `known` gateway's own (a captive portal or another server
+ * answering on the address must not wipe it); otherwise it is set aside for
+ * this run
  */
-async function probeGateway(url: string): Promise<DiscoveredGateway> {
+async function probeGateway(
+  url: string,
+  known?: DiscoveredGateway,
+): Promise<DiscoveredGateway> {
   const probe = (key: string | null) =>
     fetch(getProbeUrl(url), {
       method: "GET",
@@ -378,32 +419,47 @@ async function probeGateway(url: string): Promise<DiscoveredGateway> {
     });
 
   const key = cachedGatewayKey(url);
+  let sentKey: string | null = null;
   let response = await probe(null);
   if (response.status === 401 && key) {
+    sentKey = key;
     response = await probe(key);
-  } else if (response.ok && key) {
-    await forgetGatewayKey(url);
   }
 
   // A keyed gateway refuses a request without its key, or with a wrong one
   if (response.status === 401) {
-    throw new GatewayKeyRequiredError();
+    throw new GatewayKeyRequiredError(sentKey);
   }
 
   if (!response.ok) {
     throw new Error(`Gateway returned ${response.status}`);
   }
 
-  const data = await response.json();
+  const data: Record<string, unknown> | null = await response
+    .json()
+    .catch(() => null);
+  const deviceId = data?.device_id;
+  if (!data || typeof deviceId !== "string") {
+    throw new Error("Not a Beacon gateway");
+  }
+
+  // Answered without the key: this gateway has none
+  if (key && !sentKey) {
+    if (known?.deviceId === deviceId) {
+      await forgetRefusedGatewayKey(url, key);
+    } else if (cachedGatewayKey(url) === key) {
+      setGatewayKeyAsideForRun(url);
+    }
+  }
 
   return {
-    id: data.device_id,
-    deviceId: data.device_id,
-    name: data.name || "Beacon Gateway",
+    id: deviceId,
+    deviceId,
+    name: typeof data.name === "string" ? data.name : "Beacon Gateway",
     url,
-    version: data.version,
-    persona: data.persona || "unknown",
-    voiceSupported: data.voice ?? true,
+    version: typeof data.version === "string" ? data.version : "unknown",
+    persona: typeof data.persona === "string" ? data.persona : "unknown",
+    voiceSupported: typeof data.voice === "boolean" ? data.voice : true,
     tls: url.startsWith("https"),
     source: "manual",
     discoveredAt: new Date(),
@@ -422,7 +478,9 @@ async function connectError(
   prefix: string,
 ): Promise<Extract<ConnectionState, { status: "error" }>> {
   if (error instanceof GatewayKeyRequiredError) {
-    if (cachedGatewayKey(url)) await forgetGatewayKey(url);
+    // Only the key this probe sent, and only while it is still the stored
+    // one: a key saved while the probe was in flight stays
+    await forgetRefusedGatewayKey(url, error.sentKey);
     return keyRequiredState(url);
   }
   return { status: "error", message: `${prefix}: ${error}` };

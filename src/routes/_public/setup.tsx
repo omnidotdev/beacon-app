@@ -12,7 +12,7 @@ import {
 } from "@/lib/gateway";
 import { normalizeGatewayUrl } from "@/lib/gateway/discovery";
 import {
-  forgetGatewayKey,
+  forgetRefusedGatewayKey,
   GatewayKeyRequiredError,
   gatewayAuthHeaders,
   saveGatewayKey,
@@ -141,7 +141,7 @@ function SetupPage() {
     } catch (e) {
       if (e instanceof GatewayKeyRequiredError) {
         // A key the gateway refused is forgotten, so it is asked for again
-        if (key) await forgetGatewayKey(url);
+        await forgetRefusedGatewayKey(url, e.sentKey);
         setError(key ? KEY_REFUSED_MESSAGE : KEY_REQUIRED_MESSAGE);
         return;
       }

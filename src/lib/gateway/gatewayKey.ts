@@ -90,7 +90,11 @@ export async function saveGatewayKey(
   }
 }
 
-/** Forget the key for `gatewayUrl`, for example after the gateway refused it */
+/**
+ * Forget the key for `gatewayUrl` outright. The app forgets a refused key
+ * through `forgetRefusedGatewayKey`; tests reset with this
+ * @knipignore
+ */
 export async function forgetGatewayKey(gatewayUrl: string): Promise<void> {
   const owner = gatewayKeyOwner(gatewayUrl);
   if (!owner) return;
@@ -101,6 +105,29 @@ export async function forgetGatewayKey(gatewayUrl: string): Promise<void> {
   } else {
     sessionStore()?.removeItem(STORAGE_PREFIX + owner);
   }
+}
+
+/**
+ * Forget `refusedKey` for `gatewayUrl` if it is still the stored key, so a
+ * late refusal of an older key never removes one entered since. Returns
+ * whether it was forgotten
+ */
+export async function forgetRefusedGatewayKey(
+  gatewayUrl: string,
+  refusedKey: string | null,
+): Promise<boolean> {
+  if (!refusedKey || cachedGatewayKey(gatewayUrl) !== refusedKey) return false;
+  await forgetGatewayKey(gatewayUrl);
+  return true;
+}
+
+/**
+ * Stop using the key for `gatewayUrl` for the rest of this run, keeping it in
+ * storage, for when it is unclear the gateway really has no key
+ */
+export function setGatewayKeyAsideForRun(gatewayUrl: string): void {
+  const owner = gatewayKeyOwner(gatewayUrl);
+  if (owner) loaded.set(owner, null);
 }
 
 /**
@@ -118,8 +145,18 @@ export function gatewayAuthHeaders(
 
 /** A gateway refused a request for lacking its key, or for a wrong one */
 export class GatewayKeyRequiredError extends Error {
-  constructor() {
+  // Private, so logging the error never prints the key
+  readonly #sentKey: string | null;
+
+  /** @param sentKey - the key the refused request sent, or null for none */
+  constructor(sentKey: string | null = null) {
     super("This gateway needs its API key.");
     this.name = "GatewayKeyRequiredError";
+    this.#sentKey = sentKey;
+  }
+
+  /** The key the refused request sent, or null when it sent none */
+  get sentKey(): string | null {
+    return this.#sentKey;
   }
 }
