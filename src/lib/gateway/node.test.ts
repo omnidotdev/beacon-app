@@ -117,6 +117,34 @@ describe("node registration", () => {
     node.stop();
   });
 
+  it("answers an invocation with its correlation id", async () => {
+    FakeSocket.opened = [];
+    const node = new NodeRegistrationService({
+      gatewayUrl: "http://localhost:18790",
+    });
+    await node.start();
+    await settle();
+    latest().receive({ type: "registered", node_id: "node_1" });
+
+    latest().receive({
+      type: "invoke",
+      correlation_id: "corr-1",
+      command: "no.such.command",
+      params: {},
+    });
+    await settle();
+
+    const response = latest()
+      .sent.map((frame) => JSON.parse(frame))
+      .find((frame) => frame.type === "invoke_response");
+    expect(response).toMatchObject({
+      type: "invoke_response",
+      correlation_id: "corr-1",
+      ok: false,
+    });
+    node.stop();
+  });
+
   it("resets the backoff once the gateway accepts the node", async () => {
     FakeSocket.opened = [];
     const node = new NodeRegistrationService({

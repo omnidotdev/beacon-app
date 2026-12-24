@@ -23,16 +23,18 @@ type NodeRegisterMessage = {
 
 type InvokeResponseMessage = {
   type: "invoke_response";
+  // The gateway matches the response to its invocation by this
+  correlation_id: string;
   ok: boolean;
   payload: unknown;
   error: string | null;
 };
 
 type GatewayInvokeMessage = {
+  type: "invoke";
+  correlation_id: string;
   command: string;
   params: Record<string, unknown>;
-  timeout_ms: number;
-  idempotency_key: string;
 };
 
 type GatewayRegisteredMessage = {
@@ -258,9 +260,8 @@ class NodeRegistrationService {
     }
 
     // Handle invoke requests
-    if ("command" in msg && "idempotency_key" in msg) {
-      const invoke = msg as GatewayInvokeMessage;
-      this.handleInvoke(invoke);
+    if ("type" in msg && msg.type === "invoke") {
+      this.handleInvoke(msg as GatewayInvokeMessage);
     }
   }
 
@@ -271,6 +272,7 @@ class NodeRegistrationService {
 
     const response: InvokeResponseMessage = {
       type: "invoke_response",
+      correlation_id: msg.correlation_id,
       ok: result.ok,
       payload: result.payload,
       error: result.error,
