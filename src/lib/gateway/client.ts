@@ -36,6 +36,7 @@ import {
   type DiscoveredGateway,
   getGatewayDiscovery,
 } from "./discovery";
+import { cachedGatewayKey, GatewayKeyRequiredError } from "./gatewayKey";
 import { type DeviceIdentity, loadOrCreateIdentity } from "./identity";
 import { NodeRegistrationService } from "./node";
 
@@ -105,6 +106,13 @@ function createGatewayClient(
   let ws: WebSocket | null = null;
   let reconnectAttempts = 0;
   let wsAuthenticated = false;
+  // The gateway key the open chat socket sent, if any, so only a refusal of
+  // a key that was actually sent forgets it
+  let socketKey: string | null = null;
+  // The self-hosted gateways that refused their key, each until a new key is
+  // stored or a connect to it succeeds: no socket or sign-in retry is tried
+  // there meanwhile, since such a gateway answers only its key
+  const keyRefusedBy = new Set<string>();
   let streamingContent = "";
   // Listeners for results the gateway delivers on its own (scheduled runs)
   const pushedListeners = new Set<PushedMessageListener>();
@@ -141,9 +149,13 @@ function createGatewayClient(
 
     stopNodeRegistration();
 
+    // A keyed gateway takes its key as the node socket's first frame
     nodeService = new NodeRegistrationService({
       gatewayUrl,
       defaultDeviceName,
+      apiKey: cachedGatewayKey(gatewayUrl),
+      onKeyRefused: (refusedKey) =>
+        void getGatewayDiscovery().keyRefused(gatewayUrl, refusedKey),
     });
     nodeService.start();
     console.log("[gateway] Node registration started");
@@ -162,11 +174,20 @@ function createGatewayClient(
   discovery.subscribe((state) => {
     if (state.status === "connected") {
       gateway = state.gateway;
+      keyRefusedBy.delete(state.gateway.url);
       startNodeRegistration(state.gateway.url);
     } else if (state.status === "disconnected") {
       gateway = null;
       disconnectWebSocket();
       stopNodeRegistration();
+    } else if (
+      state.status === "error" &&
+      state.code === "key_required" &&
+      state.url
+    ) {
+      // Wherever the refusal was seen (a request, the node socket, a
+      // connect), the chat must not fall back to the sign-in token
+      keyRefusedBy.add(state.url);
     }
   });
 
@@ -183,6 +204,55 @@ function createGatewayClient(
       throw new Error("Not connected to a gateway");
     }
     return gateway.url;
+  }
+
+  /**
+   * The key of the self-hosted gateway this client talks to, if it has one.
+   * A keyed gateway answers only its key, so it replaces the sign-in token
+   */
+  function gatewayKey(): string | null {
+    const url = selfHostedUrl();
+    return url ? cachedGatewayKey(url) : null;
+  }
+
+  /** The self-hosted gateway this client talks to, if any */
+  function selfHostedUrl(): string | null {
+    if (isCloudDeployment() || !gateway) return null;
+    return gateway.url;
+  }
+
+  /**
+   * The keyed gateway refused `refusedKey`: forget it and ask for it again,
+   * unless a newer key replaced it meanwhile
+   */
+  async function forgetRefusedKey(refusedKey: string): Promise<void> {
+    const url = selfHostedUrl();
+    if (!url) return;
+    keyRefusedBy.add(url);
+    await getGatewayDiscovery().keyRefused(url, refusedKey);
+  }
+
+  /** Whether the gateway refused its key and no new one is stored yet */
+  function awaitingNewKey(): boolean {
+    const url = selfHostedUrl();
+    return url !== null && keyRefusedBy.has(url) && !gatewayKey();
+  }
+
+  /**
+   * Why a chat send could not authenticate: a keyed gateway that refused its
+   * key needs the key, not a new sign-in
+   */
+  function authFailure(conversationId: string): [string, string?] {
+    if (awaitingNewKey()) {
+      return [new GatewayKeyRequiredError().message, "auth_required"];
+    }
+    if (
+      refusedSession?.sessionId === conversationId &&
+      refusedSession.code === "auth_required"
+    ) {
+      return [refusedSession.message, refusedSession.code];
+    }
+    return ["Authentication failed. Please sign in again."];
   }
 
   async function ensureIdentity(): Promise<DeviceIdentity> {
@@ -227,15 +297,24 @@ function createGatewayClient(
       headers.set("X-Session-ID", sessionId);
     }
 
-    // Add JWT access token for authenticated endpoints (BYOK, etc)
-    if (accessToken) {
-      headers.set("Authorization", `Bearer ${accessToken}`);
+    // A keyed gateway's key, otherwise the JWT access token for
+    // authenticated endpoints (BYOK, etc)
+    const key = gatewayKey();
+    const bearer = key ?? accessToken;
+    if (bearer) {
+      headers.set("Authorization", `Bearer ${bearer}`);
     }
 
     let response = await fetch(url, {
       ...options,
       headers,
     });
+
+    // A keyed gateway refused its key: a fresh sign-in token cannot help
+    if (response.status === 401 && key) {
+      await forgetRefusedKey(key);
+      throw new GatewayKeyRequiredError();
+    }
 
     // On 401, try refreshing the token and retry once
     if (response.status === 401 && tokenRefresher) {
@@ -261,6 +340,9 @@ function createGatewayClient(
   function connectWebSocket(sid: string): void {
     // Already connected to this session
     if (ws?.readyState === WebSocket.OPEN && sessionId === sid) return;
+
+    // The gateway takes only its key, which it refused: wait for a new one
+    if (awaitingNewKey()) return;
 
     // A fresh attempt may succeed now (a conversation may have been deleted)
     refusedSession = null;
@@ -295,10 +377,16 @@ function createGatewayClient(
 
     ws.onopen = () => {
       console.log("[gateway] WebSocket connected");
-      // The access token goes in the first frame, never in the URL (URLs
-      // land in proxy and server logs). Sent even without a token, so the
-      // gateway does not wait for one
-      socket.send(JSON.stringify({ type: "auth", token: accessToken ?? null }));
+      // The access token (or a keyed gateway's key) goes in the first
+      // frame, never in the URL (URLs land in proxy and server logs). Sent
+      // even without a token, so the gateway does not wait for one
+      socketKey = gatewayKey();
+      socket.send(
+        JSON.stringify({
+          type: "auth",
+          token: socketKey ?? accessToken ?? null,
+        }),
+      );
       // Don't reset reconnectAttempts here — wait for the "connected"
       // message which confirms the gateway accepted our auth. Otherwise
       // a rejected-then-closed WS resets the counter and loops forever.
@@ -333,12 +421,14 @@ function createGatewayClient(
       if (
         reconnectAttempts < maxReconnectAttempts &&
         sessionId &&
-        refusedSession?.sessionId !== sessionId
+        refusedSession?.sessionId !== sessionId &&
+        !awaitingNewKey()
       ) {
         const currentSessionId = sessionId;
         reconnectAttempts++;
         setTimeout(async () => {
-          const fresh = await refreshAccessToken();
+          // A keyed gateway takes its key, so no sign-in token is needed
+          const fresh = gatewayKey() ?? (await refreshAccessToken());
           // Don't reconnect if we couldn't get a valid token
           if (!fresh) {
             console.warn(
@@ -430,6 +520,18 @@ function createGatewayClient(
         break;
 
       case "error":
+        // The gateway refused the key this socket sent: forget it, ask for
+        // it again, and stop reconnecting with it (the refused session
+        // blocks the reconnect). Without a key sent, `auth_required` is about
+        // the sign-in token, which a reconnect refreshes
+        if (msg.code === "auth_required" && socketKey && sessionId) {
+          refusedSession = {
+            sessionId,
+            message: new GatewayKeyRequiredError().message,
+            code: msg.code,
+          };
+          void forgetRefusedKey(socketKey);
+        }
         // If auth waiters are pending, this is an auth rejection — resolve
         // them as failed instead of propagating to message callbacks
         if (authWaiters.length > 0) {
@@ -615,12 +717,14 @@ function createGatewayClient(
 
       /** Connect and wait for auth, retrying once with a fresh token on failure */
       async function connectWithAuth(sid: string): Promise<boolean> {
+        if (awaitingNewKey()) return false;
         await ensureFreshToken();
         connectWebSocket(sid);
         let ok = await waitForAuth();
 
-        // Auth failed — refresh token and retry once
-        if (!ok && tokenRefresher) {
+        // Auth failed: refresh token and retry once, unless the gateway
+        // refused its key (it takes no sign-in token)
+        if (!ok && tokenRefresher && !awaitingNewKey()) {
           const fresh = await refreshAccessToken();
           if (fresh) {
             connectWebSocket(sid);
@@ -634,7 +738,7 @@ function createGatewayClient(
       if (sessionId !== conversationId || ws?.readyState !== WebSocket.OPEN) {
         const authOk = await connectWithAuth(conversationId);
         if (!authOk || ws?.readyState !== WebSocket.OPEN) {
-          onError?.("Authentication failed. Please sign in again.");
+          onError?.(...authFailure(conversationId));
           return;
         }
       }
@@ -650,7 +754,7 @@ function createGatewayClient(
         }
 
         if (!authOk || ws?.readyState !== WebSocket.OPEN) {
-          onError?.("Authentication failed. Please sign in again.");
+          onError?.(...authFailure(conversationId));
           return;
         }
       }
@@ -899,6 +1003,7 @@ function createGatewayClient(
     },
 
     async transcribe(audio: Blob): Promise<string> {
+      const key = gatewayKey();
       const send = (token: string | null) =>
         fetch(`${getBaseUrl()}/api/voice/transcribe`, {
           method: "POST",
@@ -909,7 +1014,12 @@ function createGatewayClient(
           body: audio,
         });
 
-      let response = await send(accessToken);
+      let response = await send(key ?? accessToken);
+
+      if (response.status === 401 && key) {
+        await forgetRefusedKey(key);
+        throw new GatewayKeyRequiredError();
+      }
 
       if (response.status === 401 && tokenRefresher) {
         response = await send(await refreshAccessToken());

@@ -55,6 +55,8 @@ type GatewayMessage =
 
 // The gateway refuses a node when it holds as many as it takes
 const TOO_MANY_NODES = "too_many_nodes";
+// The code a keyed gateway refuses its key with
+const AUTH_REQUIRED = "auth_required";
 
 /** Determine device capabilities based on platform */
 function getDeviceCapabilities(): string[] {
@@ -106,12 +108,17 @@ function detectOsPlatform(): string {
 type NodeRegistrationConfig = {
   // Gateway base URL (e.g. "http://localhost:18790")
   gatewayUrl: string;
-  // Reconnect delay in ms (doubles on each attempt)
+  // Reconnect delay in ms (multiplied by the attempt number)
   reconnectDelay?: number;
   // Maximum reconnect attempts before giving up
   maxReconnectAttempts?: number;
   // Default device display name
   defaultDeviceName?: string;
+  // A keyed gateway's API key, sent as the socket's first frame (never in
+  // the URL) since the app's sockets cannot set an upgrade header
+  apiKey?: string | null;
+  // The gateway refused `apiKey`
+  onKeyRefused?: (refusedKey: string) => void;
 };
 
 /**
@@ -136,12 +143,16 @@ class NodeRegistrationService {
   private readonly reconnectDelay: number;
   private readonly maxReconnectAttempts: number;
   private readonly defaultDeviceName: string;
+  private readonly apiKey: string | null;
+  private readonly onKeyRefused?: (refusedKey: string) => void;
 
   constructor(config: NodeRegistrationConfig) {
     this.gatewayUrl = config.gatewayUrl;
     this.reconnectDelay = config.reconnectDelay ?? 2000;
     this.maxReconnectAttempts = config.maxReconnectAttempts ?? 10;
     this.defaultDeviceName = config.defaultDeviceName ?? "Beacon Device";
+    this.apiKey = config.apiKey ?? null;
+    this.onKeyRefused = config.onKeyRefused;
   }
 
   /** Start the node registration connection */
@@ -198,6 +209,9 @@ class NodeRegistrationService {
       // Backoff resets once the gateway accepts the node, not on open: a
       // full gateway opens the socket and then refuses the registration
       console.log("[node] WebSocket connected, sending registration");
+      if (this.apiKey) {
+        this.ws?.send(JSON.stringify({ type: "auth", token: this.apiKey }));
+      }
       this.sendRegistration();
     };
 
@@ -255,6 +269,12 @@ class NodeRegistrationService {
       if (error.code === TOO_MANY_NODES) {
         this.refused = true;
         console.warn("[node] Gateway refused this node:", error.message);
+      }
+      // A keyed gateway refused the key: retrying with it cannot help
+      if (error.code === AUTH_REQUIRED && this.apiKey) {
+        this.refused = true;
+        console.warn("[node] Gateway refused its API key");
+        this.onKeyRefused?.(this.apiKey);
       }
       return;
     }

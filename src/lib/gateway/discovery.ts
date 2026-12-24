@@ -6,6 +6,14 @@
 
 import { getCloudGatewayUrl, isCloudDeployment } from "../api";
 import { isNative } from "../platform";
+import {
+  cachedGatewayKey,
+  forgetGatewayKey,
+  forgetRefusedGatewayKey,
+  GatewayKeyRequiredError,
+  loadGatewayKey,
+  setGatewayKeyAsideForRun,
+} from "./gatewayKey";
 
 export interface DiscoveredGateway {
   // Unique identifier for this gateway
@@ -44,7 +52,15 @@ export type ConnectionState =
   | { status: "discovering" }
   | { status: "connecting"; gateway: DiscoveredGateway }
   | { status: "connected"; gateway: DiscoveredGateway }
-  | { status: "error"; message: string; gateway?: DiscoveredGateway };
+  | {
+      status: "error";
+      message: string;
+      gateway?: DiscoveredGateway;
+      /** `key_required`: the gateway needs its API key (missing or wrong) */
+      code?: "key_required";
+      /** The gateway's address, so the app can ask for its key */
+      url?: string;
+    };
 
 // Storage keys
 const SAVED_GATEWAYS_KEY = "beacon_saved_gateways";
@@ -56,6 +72,10 @@ const LAST_GATEWAY_KEY = "beacon_last_gateway";
 class GatewayDiscovery {
   private connectionState: ConnectionState = { status: "disconnected" };
   private listeners: Set<(state: ConnectionState) => void> = new Set();
+  // The user dismissed a gateway's request for its key (Skip for now): the
+  // gateway's address, or null when skipped while discovering, which covers
+  // only the first gateway that then asks
+  private keyPromptDismissed: { url: string | null } | null = null;
   private discoveredGateways: Map<string, DiscoveredGateway> = new Map();
   private mdnsBrowser: MdnsBrowser | null = null;
 
@@ -73,6 +93,56 @@ class GatewayDiscovery {
     this.listeners.add(callback);
     callback(this.connectionState);
     return () => this.listeners.delete(callback);
+  }
+
+  /**
+   * Call `callback` when a gateway asks for its key: at once if one is asking
+   * now, then each time one newly asks. A gateway the user dismissed (Skip
+   * for now in Setup) does not count until a connect succeeds, a connect
+   * fails for another reason, or the app disconnects
+   */
+  onKeyRequired(callback: (url: string | undefined) => void): () => void {
+    // The gateway asking when last called back about, while it still asks
+    let asking: { url: string | undefined } | null = null;
+    const listener = (state: ConnectionState) => {
+      if (!asksForKey(state)) {
+        asking = null;
+        return;
+      }
+      // A different gateway asking is a new request
+      const isNew = asking === null || asking.url !== state.url;
+      if (isNew && !this.isKeyPromptDismissed(state.url)) callback(state.url);
+      asking = { url: state.url };
+    };
+    listener(this.connectionState);
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /**
+   * The user chose not to enter the key for the gateway being reached, so the
+   * app stops sending them to Setup for it. Also covers a connect still in
+   * flight, so a Skip during Setup's own probe holds when the probe returns
+   */
+  dismissKeyPrompt(): void {
+    const state = this.connectionState;
+    if (asksForKey(state)) {
+      this.keyPromptDismissed = { url: state.url ?? null };
+    } else if (state.status === "connecting") {
+      this.keyPromptDismissed = { url: state.gateway.url };
+    } else if (state.status === "discovering") {
+      // Not yet known which gateway answers
+      this.keyPromptDismissed = { url: null };
+    }
+  }
+
+  private isKeyPromptDismissed(url: string | undefined): boolean {
+    const dismissed = this.keyPromptDismissed;
+    return (
+      dismissed !== null && (dismissed.url === null || dismissed.url === url)
+    );
   }
 
   /**
@@ -133,14 +203,20 @@ class GatewayDiscovery {
 
     for (const url of localhostUrls) {
       try {
+        await loadGatewayKey(url);
         const gateway = await probeGateway(url);
         this.discoveredGateways.set(gateway.id, gateway);
         this.setState({ status: "connected", gateway });
         await setLastGateway(gateway);
         await saveGateway(gateway);
         return;
-      } catch {
-        // Continue to next URL
+      } catch (error) {
+        // A keyed gateway on this machine: ask for its key
+        if (error instanceof GatewayKeyRequiredError) {
+          this.setState(await connectError(error, url, ""));
+          return;
+        }
+        // Otherwise continue to next URL
       }
     }
 
@@ -171,22 +247,26 @@ class GatewayDiscovery {
   async connectTo(url: string): Promise<void> {
     // Normalize URL
     const normalizedUrl = normalizeGatewayUrl(url);
+    // A keyed gateway answers only with its key, so load it first
+    await loadGatewayKey(normalizedUrl);
 
     // Check if we already know this gateway
-    let gateway = Array.from(this.discoveredGateways.values()).find(
-      (g) => g.url === normalizedUrl,
-    );
+    const known = this.knownGateway(normalizedUrl);
+    let gateway = known;
 
     if (!gateway) {
       // Probe the gateway to get info
       try {
-        gateway = await probeGateway(normalizedUrl);
+        gateway = await probeGateway(normalizedUrl, known);
         this.discoveredGateways.set(gateway.id, gateway);
       } catch (error) {
-        this.setState({
-          status: "error",
-          message: `Failed to connect to gateway: ${error}`,
-        });
+        this.setState(
+          await connectError(
+            error,
+            normalizedUrl,
+            "Failed to connect to gateway",
+          ),
+        );
         return;
       }
     }
@@ -195,7 +275,7 @@ class GatewayDiscovery {
 
     // Try to verify the gateway is reachable
     try {
-      await probeGateway(normalizedUrl);
+      await probeGateway(normalizedUrl, known);
       this.setState({ status: "connected", gateway });
 
       // Save as last used
@@ -203,8 +283,7 @@ class GatewayDiscovery {
       await saveGateway(gateway);
     } catch (error) {
       this.setState({
-        status: "error",
-        message: `Gateway not reachable: ${error}`,
+        ...(await connectError(error, normalizedUrl, "Gateway not reachable")),
         gateway,
       });
     }
@@ -225,7 +304,11 @@ class GatewayDiscovery {
     name?: string,
   ): Promise<DiscoveredGateway> {
     const normalizedUrl = normalizeGatewayUrl(url);
-    const gateway = await probeGateway(normalizedUrl);
+    await loadGatewayKey(normalizedUrl);
+    const gateway = await probeGateway(
+      normalizedUrl,
+      this.knownGateway(normalizedUrl),
+    );
 
     if (name) {
       gateway.name = name;
@@ -238,6 +321,13 @@ class GatewayDiscovery {
     return gateway;
   }
 
+  /** The gateway already known (saved or discovered) at `url` */
+  private knownGateway(url: string): DiscoveredGateway | undefined {
+    return Array.from(this.discoveredGateways.values()).find(
+      (g) => g.url === url,
+    );
+  }
+
   /**
    * Remove a saved gateway
    */
@@ -246,7 +336,39 @@ class GatewayDiscovery {
     await removeSavedGateway(id);
   }
 
+  /**
+   * The gateway at `url` refused `refusedKey` (wrong, or changed since):
+   * forget it and ask for the key again, which sends the app to Setup. A
+   * late refusal of a key already replaced by a newer one changes nothing
+   */
+  async keyRefused(url: string, refusedKey: string): Promise<void> {
+    if (cachedGatewayKey(url) !== refusedKey) return;
+    // Drops the key from memory at once; ask for the key before waiting on
+    // storage, so nothing in between falls back to the sign-in token
+    const forgetting = forgetGatewayKey(url);
+    this.setState(keyRequiredState(url));
+    await forgetting;
+  }
+
   private setState(state: ConnectionState): void {
+    // A Skip made before it was known which gateway answers covers the first
+    // gateway that asks, not every gateway after it
+    if (
+      asksForKey(state) &&
+      this.keyPromptDismissed?.url === null &&
+      state.url
+    ) {
+      this.keyPromptDismissed = { url: state.url };
+    }
+    // A dismissal lasts until a connect succeeds, fails for another reason,
+    // or the app disconnects
+    if (
+      state.status === "connected" ||
+      state.status === "disconnected" ||
+      (state.status === "error" && !asksForKey(state))
+    ) {
+      this.keyPromptDismissed = null;
+    }
     this.connectionState = state;
     this.notifyListeners();
   }
@@ -331,36 +453,117 @@ function getProbeUrl(gatewayUrl: string): string {
   return `${gatewayUrl}/api/pair/gateway`;
 }
 
-async function probeGateway(url: string): Promise<DiscoveredGateway> {
-  const probeUrl = getProbeUrl(url);
-  const response = await fetch(probeUrl, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
+/**
+ * Probe the gateway at `url`, sending its stored key only when the gateway
+ * asks for one. A gateway that answers without a key has none, so a stored
+ * key is not used there: it would otherwise replace the sign-in token and
+ * change node registration. The key is removed from storage only when the
+ * answer is the `known` gateway's own (a captive portal or another server
+ * answering on the address must not wipe it); otherwise it is set aside for
+ * this run
+ */
+async function probeGateway(
+  url: string,
+  known?: DiscoveredGateway,
+): Promise<DiscoveredGateway> {
+  const probe = (key: string | null) =>
+    fetch(getProbeUrl(url), {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        ...(key && { Authorization: `Bearer ${key}` }),
+      },
+    });
+
+  const key = cachedGatewayKey(url);
+  let sentKey: string | null = null;
+  let response = await probe(null);
+  if (response.status === 401 && key) {
+    sentKey = key;
+    response = await probe(key);
+  }
+
+  // A keyed gateway refuses a request without its key, or with a wrong one
+  if (response.status === 401) {
+    throw new GatewayKeyRequiredError(sentKey);
+  }
 
   if (!response.ok) {
     throw new Error(`Gateway returned ${response.status}`);
   }
 
-  const data = await response.json();
+  const data: Record<string, unknown> | null = await response
+    .json()
+    .catch(() => null);
+  const deviceId = data?.device_id;
+  if (!data || typeof deviceId !== "string") {
+    throw new Error("Not a Beacon gateway");
+  }
+
+  // Answered without the key: this gateway has none
+  if (key && !sentKey) {
+    if (known?.deviceId === deviceId) {
+      await forgetRefusedGatewayKey(url, key);
+    } else if (cachedGatewayKey(url) === key) {
+      setGatewayKeyAsideForRun(url);
+    }
+  }
 
   return {
-    id: data.device_id,
-    deviceId: data.device_id,
-    name: data.name || "Beacon Gateway",
+    id: deviceId,
+    deviceId,
+    name: typeof data.name === "string" ? data.name : "Beacon Gateway",
     url,
-    version: data.version,
-    persona: data.persona || "unknown",
-    voiceSupported: data.voice ?? true,
+    version: typeof data.version === "string" ? data.version : "unknown",
+    persona: typeof data.persona === "string" ? data.persona : "unknown",
+    voiceSupported: typeof data.voice === "boolean" ? data.voice : true,
     tls: url.startsWith("https"),
     source: "manual",
     discoveredAt: new Date(),
   };
 }
 
+/**
+ * The error state for a failed connect to `url`. A gateway that refused the
+ * key the probe sent forgets it (it was wrong or has changed), so the app asks
+ * for it again. With no key sent (none stored, or a keychain that did not
+ * answer), nothing is forgotten
+ */
+async function connectError(
+  error: unknown,
+  url: string,
+  prefix: string,
+): Promise<Extract<ConnectionState, { status: "error" }>> {
+  if (error instanceof GatewayKeyRequiredError) {
+    // Only the key this probe sent, and only while it is still the stored
+    // one: a key saved while the probe was in flight stays
+    await forgetRefusedGatewayKey(url, error.sentKey);
+    return keyRequiredState(url);
+  }
+  return { status: "error", message: `${prefix}: ${error}` };
+}
+
+/** Whether `state` is a gateway asking for its key */
+function asksForKey(
+  state: ConnectionState,
+): state is Extract<ConnectionState, { status: "error" }> {
+  return state.status === "error" && state.code === "key_required";
+}
+
+function keyRequiredState(
+  url: string,
+): Extract<ConnectionState, { status: "error" }> {
+  return {
+    status: "error",
+    message: new GatewayKeyRequiredError().message,
+    code: "key_required",
+    url,
+  };
+}
+
 // === URL helpers ===
 
-function normalizeGatewayUrl(url: string): string {
+export function normalizeGatewayUrl(url: string): string {
   let normalized = url.trim();
 
   // Add protocol if missing

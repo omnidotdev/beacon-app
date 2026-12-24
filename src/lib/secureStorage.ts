@@ -33,3 +33,8 @@ export async function secureGet(key: string): Promise<string | null> {
 export async function secureSet(key: string, value: string): Promise<void> {
   await invokeStorage<void>("set_secure_storage", { key, value });
 }
+
+/** Remove the value under `key`; removing one that is absent succeeds */
+export async function secureDelete(key: string): Promise<void> {
+  await invokeStorage<void>("delete_secure_storage", { key });
+}

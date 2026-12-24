@@ -1,4 +1,5 @@
 import { getGatewayDiscovery } from "./discovery";
+import { cachedGatewayKey, GatewayKeyRequiredError } from "./gatewayKey";
 
 /**
  * Fetch a JSON endpoint on the connected beacon-gateway
@@ -14,10 +15,22 @@ export async function gatewayFetch<T>(
   if (!gatewayUrl) {
     throw new Error("Not connected to a gateway");
   }
-  const res = await fetch(`${gatewayUrl}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+  // A keyed self-hosted gateway answers only its key, so it replaces any
+  // sign-in token the caller passed (set, never appended, so the request
+  // carries one Authorization header)
+  const key = cachedGatewayKey(gatewayUrl);
+  const headers = new Headers(options?.headers);
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (key) {
+    headers.set("Authorization", `Bearer ${key}`);
+  }
+  const res = await fetch(`${gatewayUrl}${path}`, { ...options, headers });
+  if (res.status === 401 && key) {
+    await getGatewayDiscovery().keyRefused(gatewayUrl, key);
+    throw new GatewayKeyRequiredError();
+  }
   if (!res.ok) {
     throw new Error(`Gateway request failed (${res.status})`);
   }

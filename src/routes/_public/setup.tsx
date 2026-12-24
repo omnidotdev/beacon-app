@@ -10,6 +10,14 @@ import {
   type DiscoveredGateway,
   getGatewayDiscovery,
 } from "@/lib/gateway";
+import { normalizeGatewayUrl } from "@/lib/gateway/discovery";
+import {
+  forgetRefusedGatewayKey,
+  GatewayKeyRequiredError,
+  gatewayAuthHeaders,
+  saveGatewayKey,
+} from "@/lib/gateway/gatewayKey";
+import { keyPrompt, skipSetup } from "@/lib/gateway/setupFlow";
 import createMetaTags from "@/lib/util/createMetaTags";
 
 export const Route = createFileRoute("/_public/setup")({
@@ -24,6 +32,11 @@ export const Route = createFileRoute("/_public/setup")({
 
 type SetupStep = "gateway" | "provider";
 
+const KEY_REQUIRED_MESSAGE =
+  "This gateway needs its API key. Enter it below with the gateway's address.";
+const KEY_REFUSED_MESSAGE =
+  "The gateway didn't accept that API key. Check it and try again.";
+
 function SetupPage() {
   const navigate = useNavigate();
   const [step, setStep] = useState<SetupStep>("gateway");
@@ -32,6 +45,8 @@ function SetupPage() {
     status: "disconnected",
   });
   const [manualUrl, setManualUrl] = useState("");
+  // The API key of a self-hosted gateway that has one, never put in a URL
+  const [gatewayKeyInput, setGatewayKeyInput] = useState("");
   const [showManual, setShowManual] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,7 +63,9 @@ function SetupPage() {
     // Check provider status after gateway connection
     const checkProviderStatus = async (gatewayUrl: string) => {
       try {
-        const statusRes = await fetch(`${gatewayUrl}/api/status`);
+        const statusRes = await fetch(`${gatewayUrl}/api/status`, {
+          headers: gatewayAuthHeaders(gatewayUrl),
+        });
         const status: SystemStatus = await statusRes.json();
 
         // If model is configured, gateway is ready
@@ -58,7 +75,9 @@ function SetupPage() {
         }
 
         // No model configured, need provider setup
-        const providersRes = await fetch(`${gatewayUrl}/api/providers`);
+        const providersRes = await fetch(`${gatewayUrl}/api/providers`, {
+          headers: gatewayAuthHeaders(gatewayUrl),
+        });
         const providersData: ProvidersResponse = await providersRes.json();
         setProviders(providersData.providers);
         setStep("provider");
@@ -73,6 +92,14 @@ function SetupPage() {
       setConnectionState(state);
       if (state.status === "connected" && state.gateway) {
         checkProviderStatus(state.gateway.url);
+      }
+      // A keyed gateway: ask for its key in the manual form
+      const prompt = keyPrompt(state);
+      if (prompt) {
+        setStep(prompt.step);
+        setShowManual(true);
+        if (prompt.url) setManualUrl(prompt.url);
+        setError(KEY_REQUIRED_MESSAGE);
       }
     });
 
@@ -106,11 +133,21 @@ function SetupPage() {
     if (!manualUrl.trim()) return;
 
     setError(null);
+    const url = normalizeGatewayUrl(manualUrl);
+    const key = gatewayKeyInput.trim();
     try {
+      if (key) await saveGatewayKey(url, key);
+      setGatewayKeyInput("");
       const discovery = getGatewayDiscovery();
-      await discovery.addManualGateway(manualUrl.trim());
-      await discovery.connectTo(manualUrl.trim());
+      await discovery.addManualGateway(url);
+      await discovery.connectTo(url);
     } catch (e) {
+      if (e instanceof GatewayKeyRequiredError) {
+        // A key the gateway refused is forgotten, so it is asked for again
+        await forgetRefusedGatewayKey(url, e.sentKey);
+        setError(key ? KEY_REFUSED_MESSAGE : KEY_REQUIRED_MESSAGE);
+        return;
+      }
       setError(e instanceof Error ? e.message : "Connection failed");
     }
   };
@@ -128,7 +165,10 @@ function SetupPage() {
 
       const res = await fetch(`${gateway.url}/api/providers/configure`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...gatewayAuthHeaders(gateway.url),
+        },
         body: JSON.stringify({
           provider: selectedProvider,
           api_key: apiKey,
@@ -150,9 +190,8 @@ function SetupPage() {
     }
   };
 
-  const handleSkipToApp = () => {
-    navigate({ to: "/" });
-  };
+  // Skipping a gateway's request for its key is not undone by the app
+  const handleSkipToApp = () => skipSetup(() => navigate({ to: "/" }));
 
   const isConnecting = connectionState.status === "connecting";
   const isDiscovering = connectionState.status === "discovering";
@@ -388,12 +427,22 @@ function SetupPage() {
 
         {/* Manual URL Input */}
         {showManual ? (
-          <form onSubmit={handleManualConnect} className="mb-6">
+          <form method="post" onSubmit={handleManualConnect} className="mb-6">
             <input
               type="text"
+              aria-label="Gateway URL"
               value={manualUrl}
               onChange={(e) => setManualUrl(e.target.value)}
               placeholder="http://192.168.1.100:18790"
+              className="glass-input mb-3 w-full rounded-xl px-4 py-3 text-text placeholder:text-muted-foreground/60"
+            />
+            <input
+              type="password"
+              aria-label="Gateway API key"
+              autoComplete="off"
+              value={gatewayKeyInput}
+              onChange={(e) => setGatewayKeyInput(e.target.value)}
+              placeholder="API key, if the gateway has one"
               className="glass-input mb-3 w-full rounded-xl px-4 py-3 text-text placeholder:text-muted-foreground/60"
             />
             <div className="flex gap-2">
@@ -447,6 +496,14 @@ function SetupPage() {
         <p className="mt-4 text-center text-xs text-muted-foreground/60">
           Cloud features require an Omni account
         </p>
+
+        <button
+          type="button"
+          onClick={handleSkipToApp}
+          className="btn-glass mt-6 w-full rounded-xl px-4 py-3 text-muted-foreground"
+        >
+          Skip for now
+        </button>
       </div>
     </div>
   );

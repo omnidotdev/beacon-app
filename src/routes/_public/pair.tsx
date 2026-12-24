@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { BASE_URL } from "@/lib/config/env.config";
 import { getGatewayClient } from "@/lib/gateway";
+import { gatewayAuthHeaders, loadGatewayKey } from "@/lib/gateway/gatewayKey";
 import createMetaTags from "@/lib/util/createMetaTags";
 
 export const Route = createFileRoute("/_public/pair")({
@@ -18,6 +19,8 @@ export const Route = createFileRoute("/_public/pair")({
 interface PairingState {
   step: "enter-url" | "enter-code" | "success" | "error";
   gatewayUrl?: string;
+  /** Whether the gateway asked for its key, so pairing sends it */
+  keyed?: boolean;
   error?: string;
 }
 
@@ -40,13 +43,24 @@ function PairPage() {
         url = `http://${url}`;
       }
 
-      // Test connection to gateway
-      const response = await fetch(`${url}/api/pair/gateway`);
+      // Test connection to gateway, sending its stored key only if the
+      // gateway asks for one
+      const probeUrl = `${url}/api/pair/gateway`;
+      let response = await fetch(probeUrl);
+      const keyed = response.status === 401;
+      if (keyed && (await loadGatewayKey(url))) {
+        response = await fetch(probeUrl, { headers: gatewayAuthHeaders(url) });
+      }
+      if (response.status === 401) {
+        throw new Error(
+          "This gateway needs its API key. Connect to it from Setup with its key first.",
+        );
+      }
       if (!response.ok) {
         throw new Error("Gateway not reachable");
       }
 
-      setState({ step: "enter-code", gatewayUrl: url });
+      setState({ step: "enter-code", gatewayUrl: url, keyed });
     } catch (e) {
       setState({
         step: "error",
@@ -69,7 +83,12 @@ function PairPage() {
       // Submit pairing code
       const response = await fetch(`${state.gatewayUrl}/api/pair/confirm`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(state.gatewayUrl && state.keyed
+            ? gatewayAuthHeaders(state.gatewayUrl)
+            : {}),
+        },
         body: JSON.stringify({
           code: pairingCode.toUpperCase(),
           public_key: identity.publicKey,
@@ -126,7 +145,7 @@ function PairPage() {
 
         {/* Step 1: Enter URL */}
         {state.step === "enter-url" && (
-          <form onSubmit={handleUrlSubmit}>
+          <form method="post" onSubmit={handleUrlSubmit}>
             <input
               type="text"
               value={gatewayUrl}
@@ -153,7 +172,7 @@ function PairPage() {
 
         {/* Step 2: Enter Code */}
         {state.step === "enter-code" && (
-          <form onSubmit={handleCodeSubmit}>
+          <form method="post" onSubmit={handleCodeSubmit}>
             <div className="mb-4">
               <p className="mb-3 text-center text-sm text-muted-foreground">
                 Connected to:{" "}
