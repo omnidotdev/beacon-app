@@ -36,6 +36,7 @@ import {
   type DiscoveredGateway,
   getGatewayDiscovery,
 } from "./discovery";
+import { cachedGatewayKey, GatewayKeyRequiredError } from "./gatewayKey";
 import { type DeviceIdentity, loadOrCreateIdentity } from "./identity";
 import { NodeRegistrationService } from "./node";
 
@@ -141,6 +142,14 @@ function createGatewayClient(
 
     stopNodeRegistration();
 
+    // A keyed gateway wants its key in the node socket's upgrade header,
+    // which the app's sockets cannot send, so this device does not register
+    // as a node there
+    if (cachedGatewayKey(gatewayUrl)) {
+      console.log("[gateway] Keyed gateway: node registration not available");
+      return;
+    }
+
     nodeService = new NodeRegistrationService({
       gatewayUrl,
       defaultDeviceName,
@@ -185,6 +194,15 @@ function createGatewayClient(
     return gateway.url;
   }
 
+  /**
+   * The key of the self-hosted gateway this client talks to, if it has one.
+   * A keyed gateway answers only its key, so it replaces the sign-in token
+   */
+  function gatewayKey(): string | null {
+    if (isCloudDeployment() || !gateway) return null;
+    return cachedGatewayKey(gateway.url);
+  }
+
   async function ensureIdentity(): Promise<DeviceIdentity> {
     if (!identity) {
       identity = await loadOrCreateIdentity(defaultDeviceName);
@@ -227,15 +245,23 @@ function createGatewayClient(
       headers.set("X-Session-ID", sessionId);
     }
 
-    // Add JWT access token for authenticated endpoints (BYOK, etc)
-    if (accessToken) {
-      headers.set("Authorization", `Bearer ${accessToken}`);
+    // A keyed gateway's key, otherwise the JWT access token for
+    // authenticated endpoints (BYOK, etc)
+    const key = gatewayKey();
+    const bearer = key ?? accessToken;
+    if (bearer) {
+      headers.set("Authorization", `Bearer ${bearer}`);
     }
 
     let response = await fetch(url, {
       ...options,
       headers,
     });
+
+    // A keyed gateway refused its key: a fresh sign-in token cannot help
+    if (response.status === 401 && key) {
+      throw new GatewayKeyRequiredError();
+    }
 
     // On 401, try refreshing the token and retry once
     if (response.status === 401 && tokenRefresher) {
@@ -295,10 +321,15 @@ function createGatewayClient(
 
     ws.onopen = () => {
       console.log("[gateway] WebSocket connected");
-      // The access token goes in the first frame, never in the URL (URLs
-      // land in proxy and server logs). Sent even without a token, so the
-      // gateway does not wait for one
-      socket.send(JSON.stringify({ type: "auth", token: accessToken ?? null }));
+      // The access token (or a keyed gateway's key) goes in the first
+      // frame, never in the URL (URLs land in proxy and server logs). Sent
+      // even without a token, so the gateway does not wait for one
+      socket.send(
+        JSON.stringify({
+          type: "auth",
+          token: gatewayKey() ?? accessToken ?? null,
+        }),
+      );
       // Don't reset reconnectAttempts here — wait for the "connected"
       // message which confirms the gateway accepted our auth. Otherwise
       // a rejected-then-closed WS resets the counter and loops forever.
@@ -338,7 +369,8 @@ function createGatewayClient(
         const currentSessionId = sessionId;
         reconnectAttempts++;
         setTimeout(async () => {
-          const fresh = await refreshAccessToken();
+          // A keyed gateway takes its key, so no sign-in token is needed
+          const fresh = gatewayKey() ?? (await refreshAccessToken());
           // Don't reconnect if we couldn't get a valid token
           if (!fresh) {
             console.warn(
@@ -899,6 +931,7 @@ function createGatewayClient(
     },
 
     async transcribe(audio: Blob): Promise<string> {
+      const key = gatewayKey();
       const send = (token: string | null) =>
         fetch(`${getBaseUrl()}/api/voice/transcribe`, {
           method: "POST",
@@ -909,7 +942,11 @@ function createGatewayClient(
           body: audio,
         });
 
-      let response = await send(accessToken);
+      let response = await send(key ?? accessToken);
+
+      if (response.status === 401 && key) {
+        throw new GatewayKeyRequiredError();
+      }
 
       if (response.status === 401 && tokenRefresher) {
         response = await send(await refreshAccessToken());

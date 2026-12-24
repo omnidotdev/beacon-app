@@ -6,6 +6,12 @@
 
 import { getCloudGatewayUrl, isCloudDeployment } from "../api";
 import { isNative } from "../platform";
+import {
+  forgetGatewayKey,
+  GatewayKeyRequiredError,
+  gatewayAuthHeaders,
+  loadGatewayKey,
+} from "./gatewayKey";
 
 export interface DiscoveredGateway {
   // Unique identifier for this gateway
@@ -44,7 +50,15 @@ export type ConnectionState =
   | { status: "discovering" }
   | { status: "connecting"; gateway: DiscoveredGateway }
   | { status: "connected"; gateway: DiscoveredGateway }
-  | { status: "error"; message: string; gateway?: DiscoveredGateway };
+  | {
+      status: "error";
+      message: string;
+      gateway?: DiscoveredGateway;
+      /** `key_required`: the gateway needs its API key (missing or wrong) */
+      code?: "key_required";
+      /** The gateway's address, so the app can ask for its key */
+      url?: string;
+    };
 
 // Storage keys
 const SAVED_GATEWAYS_KEY = "beacon_saved_gateways";
@@ -171,6 +185,8 @@ class GatewayDiscovery {
   async connectTo(url: string): Promise<void> {
     // Normalize URL
     const normalizedUrl = normalizeGatewayUrl(url);
+    // A keyed gateway answers only with its key, so load it first
+    await loadGatewayKey(normalizedUrl);
 
     // Check if we already know this gateway
     let gateway = Array.from(this.discoveredGateways.values()).find(
@@ -183,10 +199,13 @@ class GatewayDiscovery {
         gateway = await probeGateway(normalizedUrl);
         this.discoveredGateways.set(gateway.id, gateway);
       } catch (error) {
-        this.setState({
-          status: "error",
-          message: `Failed to connect to gateway: ${error}`,
-        });
+        this.setState(
+          await connectError(
+            error,
+            normalizedUrl,
+            "Failed to connect to gateway",
+          ),
+        );
         return;
       }
     }
@@ -203,8 +222,7 @@ class GatewayDiscovery {
       await saveGateway(gateway);
     } catch (error) {
       this.setState({
-        status: "error",
-        message: `Gateway not reachable: ${error}`,
+        ...(await connectError(error, normalizedUrl, "Gateway not reachable")),
         gateway,
       });
     }
@@ -225,6 +243,7 @@ class GatewayDiscovery {
     name?: string,
   ): Promise<DiscoveredGateway> {
     const normalizedUrl = normalizeGatewayUrl(url);
+    await loadGatewayKey(normalizedUrl);
     const gateway = await probeGateway(normalizedUrl);
 
     if (name) {
@@ -335,8 +354,13 @@ async function probeGateway(url: string): Promise<DiscoveredGateway> {
   const probeUrl = getProbeUrl(url);
   const response = await fetch(probeUrl, {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...gatewayAuthHeaders(url) },
   });
+
+  // A keyed gateway refuses a request without its key, or with a wrong one
+  if (response.status === 401) {
+    throw new GatewayKeyRequiredError();
+  }
 
   if (!response.ok) {
     throw new Error(`Gateway returned ${response.status}`);
@@ -358,9 +382,31 @@ async function probeGateway(url: string): Promise<DiscoveredGateway> {
   };
 }
 
+/**
+ * The error state for a failed connect to `url`. A gateway that refused its
+ * key forgets the stored one (it was wrong or has changed), so the app asks
+ * for it again
+ */
+async function connectError(
+  error: unknown,
+  url: string,
+  prefix: string,
+): Promise<Extract<ConnectionState, { status: "error" }>> {
+  if (error instanceof GatewayKeyRequiredError) {
+    await forgetGatewayKey(url);
+    return {
+      status: "error",
+      message: error.message,
+      code: "key_required",
+      url,
+    };
+  }
+  return { status: "error", message: `${prefix}: ${error}` };
+}
+
 // === URL helpers ===
 
-function normalizeGatewayUrl(url: string): string {
+export function normalizeGatewayUrl(url: string): string {
   let normalized = url.trim();
 
   // Add protocol if missing
