@@ -101,14 +101,17 @@ class GatewayDiscovery {
    * fails for another reason, or the app disconnects
    */
   onKeyRequired(callback: (url: string | undefined) => void): () => void {
-    let asked = false;
+    // The gateway asking when last called back about, while it still asks
+    let asking: { url: string | undefined } | null = null;
     const listener = (state: ConnectionState) => {
       if (!asksForKey(state)) {
-        asked = false;
+        asking = null;
         return;
       }
-      if (!asked && !this.isKeyPromptDismissed(state.url)) callback(state.url);
-      asked = true;
+      // A different gateway asking is a new request
+      const isNew = asking === null || asking.url !== state.url;
+      if (isNew && !this.isKeyPromptDismissed(state.url)) callback(state.url);
+      asking = { url: state.url };
     };
     listener(this.connectionState);
     this.listeners.add(listener);
@@ -347,6 +350,15 @@ class GatewayDiscovery {
   }
 
   private setState(state: ConnectionState): void {
+    // A Skip made before it was known which gateway answers covers the first
+    // gateway that asks, not every gateway after it
+    if (
+      asksForKey(state) &&
+      this.keyPromptDismissed?.url === null &&
+      state.url
+    ) {
+      this.keyPromptDismissed = { url: state.url };
+    }
     // A dismissal lasts until a connect succeeds, fails for another reason,
     // or the app disconnects
     if (

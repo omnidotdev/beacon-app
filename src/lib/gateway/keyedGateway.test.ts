@@ -483,6 +483,83 @@ describe("Skip during Setup's own connect", () => {
   });
 });
 
+describe("a dismissed key prompt", () => {
+  const OTHER = "http://other.test:18790";
+
+  /** Refuse the stored key, putting the gateway in key_required */
+  const refuse = async () => {
+    rotateKey();
+    await expect(client.getConversations()).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    expectKeyRequired();
+  };
+
+  it("survives reconnecting to the same gateway, which asks again", async () => {
+    await refuse();
+    discovery.dismissKeyPrompt();
+    const asked: (string | undefined)[] = [];
+    const stop = discovery.onKeyRequired((url) => asked.push(url));
+    // connecting, then key_required again
+    await discovery.connectTo(GATEWAY);
+    expectKeyRequired();
+    expect(asked).toEqual([]);
+    stop();
+  });
+
+  it("ends with a successful connect, so a later refusal asks", async () => {
+    await refuse();
+    discovery.dismissKeyPrompt();
+    const asked: (string | undefined)[] = [];
+    const stop = discovery.onKeyRequired((url) => asked.push(url));
+    await keys.saveGatewayKey(GATEWAY, "rotated-key");
+    await discovery.connectTo(GATEWAY);
+    expect(discovery.getState().status).toBe("connected");
+    acceptedKey = "rotated-again";
+    await expect(client.getConversations()).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    expect(asked).toEqual([GATEWAY]);
+    stop();
+  });
+
+  it("ends with a different failure, so a later refusal asks", async () => {
+    await refuse();
+    discovery.dismissKeyPrompt();
+    const asked: (string | undefined)[] = [];
+    const stop = discovery.onKeyRequired((url) => asked.push(url));
+    // The gateway is unreachable for a moment
+    keylessAnswer = () => new Response("", { status: 503 });
+    await discovery.connectTo(GATEWAY);
+    expect(discovery.getState()).toMatchObject({ status: "error" });
+    expect(asked).toEqual([]);
+    keylessAnswer = null;
+    await discovery.connectTo(GATEWAY);
+    expect(asked).toEqual([GATEWAY]);
+    stop();
+  });
+
+  it("made while discovering covers only the first gateway that asks", async () => {
+    await keys.forgetGatewayKey(GATEWAY);
+    // Skip while discovery has not yet reached a gateway; it then reaches
+    // the last one used, which asks for its key
+    const discovering = discovery.startDiscovery();
+    expect(discovery.getState().status).toBe("discovering");
+    discovery.dismissKeyPrompt();
+    await discovering;
+    expectKeyRequired();
+
+    const asked: (string | undefined)[] = [];
+    const stop = discovery.onKeyRequired((url) => asked.push(url));
+    expect(asked).toEqual([]);
+
+    // Another gateway asking afterwards is not covered by that Skip
+    await discovery.connectTo(OTHER);
+    expect(asked).toEqual([OTHER]);
+    stop();
+  });
+});
+
 describe("refusals from more than one gateway", () => {
   it("keep each gateway on its key", async () => {
     rotateKey();
