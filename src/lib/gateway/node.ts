@@ -40,7 +40,19 @@ type GatewayRegisteredMessage = {
   node_id: string;
 };
 
-type GatewayMessage = GatewayInvokeMessage | GatewayRegisteredMessage;
+type GatewayErrorMessage = {
+  type: "error";
+  code: string;
+  message: string;
+};
+
+type GatewayMessage =
+  | GatewayInvokeMessage
+  | GatewayRegisteredMessage
+  | GatewayErrorMessage;
+
+// The gateway refuses a node when it holds as many as it takes
+const TOO_MANY_NODES = "too_many_nodes";
 
 /** Determine device capabilities based on platform */
 function getDeviceCapabilities(): string[] {
@@ -114,6 +126,9 @@ class NodeRegistrationService {
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  // The gateway refused this node for being full, so reconnecting would
+  // only be refused again until the next manual connect
+  private refused = false;
 
   private readonly gatewayUrl: string;
   private readonly reconnectDelay: number;
@@ -130,6 +145,7 @@ class NodeRegistrationService {
   /** Start the node registration connection */
   async start(): Promise<void> {
     this.stopped = false;
+    this.refused = false;
     this.identity = await loadOrCreateIdentity(this.defaultDeviceName);
     this.connect();
   }
@@ -177,8 +193,9 @@ class NodeRegistrationService {
     this.ws = new WebSocket(wsUrl);
 
     this.ws.onopen = () => {
+      // Backoff resets once the gateway accepts the node, not on open: a
+      // full gateway opens the socket and then refuses the registration
       console.log("[node] WebSocket connected, sending registration");
-      this.reconnectAttempts = 0;
       this.sendRegistration();
     };
 
@@ -225,7 +242,18 @@ class NodeRegistrationService {
     if ("type" in msg && msg.type === "registered") {
       const registered = msg as GatewayRegisteredMessage;
       this.nodeId = registered.node_id;
+      this.reconnectAttempts = 0;
       console.log("[node] Registered as node:", this.nodeId);
+      return;
+    }
+
+    // A full gateway refuses the node and closes the socket
+    if ("type" in msg && msg.type === "error") {
+      const error = msg as GatewayErrorMessage;
+      if (error.code === TOO_MANY_NODES) {
+        this.refused = true;
+        console.warn("[node] Gateway refused this node:", error.message);
+      }
       return;
     }
 
@@ -255,6 +283,11 @@ class NodeRegistrationService {
 
   private scheduleReconnect(): void {
     if (this.stopped) return;
+
+    if (this.refused) {
+      console.warn("[node] Not reconnecting until the next connect");
+      return;
+    }
 
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       console.warn("[node] Max reconnect attempts reached, giving up");
