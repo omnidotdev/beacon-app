@@ -199,8 +199,20 @@ function createGatewayClient(
    * A keyed gateway answers only its key, so it replaces the sign-in token
    */
   function gatewayKey(): string | null {
+    const url = selfHostedUrl();
+    return url ? cachedGatewayKey(url) : null;
+  }
+
+  /** The self-hosted gateway this client talks to, if any */
+  function selfHostedUrl(): string | null {
     if (isCloudDeployment() || !gateway) return null;
-    return cachedGatewayKey(gateway.url);
+    return gateway.url;
+  }
+
+  /** The keyed gateway refused its key: forget it and ask for it again */
+  async function forgetRefusedKey(): Promise<void> {
+    const url = selfHostedUrl();
+    if (url) await getGatewayDiscovery().keyRefused(url);
   }
 
   async function ensureIdentity(): Promise<DeviceIdentity> {
@@ -260,6 +272,7 @@ function createGatewayClient(
 
     // A keyed gateway refused its key: a fresh sign-in token cannot help
     if (response.status === 401 && key) {
+      await forgetRefusedKey();
       throw new GatewayKeyRequiredError();
     }
 
@@ -462,6 +475,17 @@ function createGatewayClient(
         break;
 
       case "error":
+        // A self-hosted gateway sends `auth_required` only when it is keyed
+        // and refused the key: forget it, ask for it again, and stop
+        // reconnecting with it (the refused session blocks the reconnect)
+        if (msg.code === "auth_required" && selfHostedUrl() && sessionId) {
+          refusedSession = {
+            sessionId,
+            message: msg.message || new GatewayKeyRequiredError().message,
+            code: msg.code,
+          };
+          void forgetRefusedKey();
+        }
         // If auth waiters are pending, this is an auth rejection — resolve
         // them as failed instead of propagating to message callbacks
         if (authWaiters.length > 0) {
@@ -945,6 +969,7 @@ function createGatewayClient(
       let response = await send(key ?? accessToken);
 
       if (response.status === 401 && key) {
+        await forgetRefusedKey();
         throw new GatewayKeyRequiredError();
       }
 

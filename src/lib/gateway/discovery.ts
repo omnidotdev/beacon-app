@@ -265,6 +265,15 @@ class GatewayDiscovery {
     await removeSavedGateway(id);
   }
 
+  /**
+   * The gateway at `url` refused its key (missing, wrong, or changed):
+   * forget the stored key and ask for it again, which sends the app to Setup
+   */
+  async keyRefused(url: string): Promise<void> {
+    await forgetGatewayKey(url);
+    this.setState(keyRequiredState(url));
+  }
+
   private setState(state: ConnectionState): void {
     this.connectionState = state;
     this.notifyListeners();
@@ -394,14 +403,20 @@ async function connectError(
 ): Promise<Extract<ConnectionState, { status: "error" }>> {
   if (error instanceof GatewayKeyRequiredError) {
     await forgetGatewayKey(url);
-    return {
-      status: "error",
-      message: error.message,
-      code: "key_required",
-      url,
-    };
+    return keyRequiredState(url);
   }
   return { status: "error", message: `${prefix}: ${error}` };
+}
+
+function keyRequiredState(
+  url: string,
+): Extract<ConnectionState, { status: "error" }> {
+  return {
+    status: "error",
+    message: new GatewayKeyRequiredError().message,
+    code: "key_required",
+    url,
+  };
 }
 
 // === URL helpers ===

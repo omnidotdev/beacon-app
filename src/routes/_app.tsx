@@ -10,6 +10,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Layout } from "@/components";
+import { useGatewayKeyPrompt } from "@/hooks/useGatewayKeyPrompt";
 import { usePushedMessages } from "@/hooks/usePushedMessages";
 import { followSignOut, followSwitch } from "@/lib/auth/followIdentity";
 import type { Workspace } from "@/lib/context/workspace.context";
@@ -81,6 +82,9 @@ function AuthLayout() {
 
   // Keep results delivered by scheduled runs, whichever page is open
   usePushedMessages();
+
+  // A keyed gateway that refused its key asks for it again on Setup
+  useGatewayKeyPrompt();
 
   // A sign-in that ended shows a short wait while it is restored, or a "Sign
   // in again" prompt, never an empty app
