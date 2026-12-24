@@ -136,7 +136,9 @@ class GatewayDiscovery {
 
   private isKeyPromptDismissed(url: string | undefined): boolean {
     const dismissed = this.keyPromptDismissed;
-    return dismissed !== null && (dismissed.url === null || dismissed.url === url);
+    return (
+      dismissed !== null && (dismissed.url === null || dismissed.url === url)
+    );
   }
 
   /**
