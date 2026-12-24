@@ -180,6 +180,14 @@ function createGatewayClient(
       gateway = null;
       disconnectWebSocket();
       stopNodeRegistration();
+    } else if (
+      state.status === "error" &&
+      state.code === "key_required" &&
+      state.url
+    ) {
+      // Wherever the refusal was seen (a request, the node socket, a
+      // connect), the chat must not fall back to the sign-in token
+      keyRefusedBy = state.url;
     }
   });
 

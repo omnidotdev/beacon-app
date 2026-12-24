@@ -71,6 +71,8 @@ const LAST_GATEWAY_KEY = "beacon_last_gateway";
 class GatewayDiscovery {
   private connectionState: ConnectionState = { status: "disconnected" };
   private listeners: Set<(state: ConnectionState) => void> = new Set();
+  // The user dismissed the gateway's current request for its key
+  private keyPromptDismissed = false;
   private discoveredGateways: Map<string, DiscoveredGateway> = new Map();
   private mdnsBrowser: MdnsBrowser | null = null;
 
@@ -91,28 +93,33 @@ class GatewayDiscovery {
   }
 
   /**
-   * Call `callback` each time a gateway newly asks for its key. A state that
-   * already asked when this was called does not count, so a user who chose to
-   * skip Setup is not sent back by the state they skipped
+   * Call `callback` when a gateway asks for its key: at once if one is asking
+   * now, then each time one newly asks. A request the user dismissed (Skip
+   * for now in Setup) does not count until the gateway asks again
    */
   onKeyRequired(callback: (url: string | undefined) => void): () => void {
-    const asks = (
-      state: ConnectionState,
-    ): state is Extract<ConnectionState, { status: "error" }> =>
-      state.status === "error" && state.code === "key_required";
-    let asked = asks(this.connectionState);
+    let asked = false;
     const listener = (state: ConnectionState) => {
-      if (asks(state)) {
-        if (!asked) callback(state.url);
-        asked = true;
-      } else {
+      if (!asksForKey(state)) {
         asked = false;
+        return;
       }
+      if (!asked && !this.keyPromptDismissed) callback(state.url);
+      asked = true;
     };
+    listener(this.connectionState);
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  /**
+   * The user chose not to enter the key the gateway asks for now, so the app
+   * stops sending them to Setup until the gateway asks again
+   */
+  dismissKeyPrompt(): void {
+    if (asksForKey(this.connectionState)) this.keyPromptDismissed = true;
   }
 
   /**
@@ -173,14 +180,20 @@ class GatewayDiscovery {
 
     for (const url of localhostUrls) {
       try {
+        await loadGatewayKey(url);
         const gateway = await probeGateway(url);
         this.discoveredGateways.set(gateway.id, gateway);
         this.setState({ status: "connected", gateway });
         await setLastGateway(gateway);
         await saveGateway(gateway);
         return;
-      } catch {
-        // Continue to next URL
+      } catch (error) {
+        // A keyed gateway on this machine: ask for its key
+        if (error instanceof GatewayKeyRequiredError) {
+          this.setState(await connectError(error, url, ""));
+          return;
+        }
+        // Otherwise continue to next URL
       }
     }
 
@@ -312,6 +325,8 @@ class GatewayDiscovery {
   }
 
   private setState(state: ConnectionState): void {
+    // A dismissal covers only the request it dismissed
+    if (!asksForKey(state)) this.keyPromptDismissed = false;
     this.connectionState = state;
     this.notifyListeners();
   }
@@ -484,6 +499,13 @@ async function connectError(
     return keyRequiredState(url);
   }
   return { status: "error", message: `${prefix}: ${error}` };
+}
+
+/** Whether `state` is a gateway asking for its key */
+function asksForKey(
+  state: ConnectionState,
+): state is Extract<ConnectionState, { status: "error" }> {
+  return state.status === "error" && state.code === "key_required";
 }
 
 function keyRequiredState(

@@ -372,6 +372,7 @@ describe("skipping Setup for a gateway that asks for its key", () => {
     expectKeyRequired();
 
     // The app opens after Skip with the gateway still asking
+    discovery.dismissKeyPrompt();
     const asked: (string | undefined)[] = [];
     const stop = discovery.onKeyRequired((url) => asked.push(url));
     expect(asked).toEqual([]);
@@ -385,6 +386,70 @@ describe("skipping Setup for a gateway that asks for its key", () => {
     );
     expect(asked).toEqual([GATEWAY]);
     stop();
+  });
+});
+
+describe("a gateway that asked for its key before the app's page opened", () => {
+  it("still sends the user to Setup", async () => {
+    rotateKey();
+    await expect(client.getConversations()).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    // The page opens only now, after the request was made
+    const asked: (string | undefined)[] = [];
+    const stop = discovery.onKeyRequired((url) => asked.push(url));
+    expect(asked).toEqual([GATEWAY]);
+    stop();
+  });
+});
+
+/** Send a message in `conversationId`, resolving with the error it got */
+const sendAndFail = async (conversationId: string): Promise<string | null> => {
+  let failed: string | null = null;
+  await client.sendMessage(conversationId, "Hi", undefined, undefined, (e) => {
+    failed = e;
+  });
+  return failed;
+};
+
+/** The tokens the chat sockets opened so far sent in their first frames */
+const chatTokens = () =>
+  FakeSocket.all
+    .filter((s) => s.url.includes("/ws/chat/"))
+    .flatMap((s) => s.sent.map((frame) => JSON.parse(frame).token));
+
+describe("chat after the key was refused somewhere else", () => {
+  it("never sends the sign-in token after gatewayFetch is refused", async () => {
+    client.setTokenRefresher?.(async () => "fresh-sign-in-token");
+    rotateKey();
+    await expect(gatewayFetch("/api/billing/plan")).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    expect(await sendAndFail("conv-after-fetch")).toBe(
+      "This gateway needs its API key.",
+    );
+    expect(chatTokens()).not.toContain("sign-in-token");
+    expect(chatTokens()).not.toContain("fresh-sign-in-token");
+  });
+
+  it("never sends the sign-in token after the node socket is refused", async () => {
+    client.setTokenRefresher?.(async () => "fresh-sign-in-token");
+    win.__TAURI_INTERNALS__ = {};
+    discovery.disconnect();
+    await discovery.connectTo(GATEWAY);
+    await Bun.sleep(10);
+    const node = FakeSocket.all.find((s) => s.url.endsWith("/ws/node"));
+    node?.receive({ type: "error", code: "auth_required" });
+    node?.drop();
+    await Bun.sleep(10);
+    expectKeyRequired();
+
+    expect(await sendAndFail("conv-after-node")).toBe(
+      "This gateway needs its API key.",
+    );
+    expect(chatTokens()).not.toContain("sign-in-token");
+    expect(chatTokens()).not.toContain("fresh-sign-in-token");
+    discovery.disconnect();
   });
 });
 

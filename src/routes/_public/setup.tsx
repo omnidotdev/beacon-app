@@ -188,6 +188,8 @@ function SetupPage() {
   };
 
   const handleSkipToApp = () => {
+    // Skipping a gateway's request for its key is not undone by the app
+    getGatewayDiscovery().dismissKeyPrompt();
     navigate({ to: "/" });
   };
 
