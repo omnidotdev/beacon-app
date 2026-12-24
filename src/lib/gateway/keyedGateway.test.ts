@@ -453,6 +453,56 @@ describe("chat after the key was refused somewhere else", () => {
   });
 });
 
+describe("the moment a key is refused", () => {
+  it("asks for the key before storage finishes forgetting it", async () => {
+    const forgetting = discovery.keyRefused(GATEWAY, "operator-key");
+    // No await yet: a chat send now must already see the refusal
+    expectKeyRequired();
+    expect(await sendAndFail("conv-gap")).toBe(
+      "This gateway needs its API key.",
+    );
+    await forgetting;
+    expect(chatTokens()).not.toContain("sign-in-token");
+  });
+});
+
+describe("Skip during Setup's own connect", () => {
+  it("holds when the connect then asks for the key", async () => {
+    rotateKey();
+    // The user skips while the probe is in flight
+    whileInFlight = async () => {
+      whileInFlight = null;
+      discovery.dismissKeyPrompt();
+    };
+    await discovery.connectTo(GATEWAY);
+    expectKeyRequired();
+    const asked: (string | undefined)[] = [];
+    const stop = discovery.onKeyRequired((url) => asked.push(url));
+    expect(asked).toEqual([]);
+    stop();
+  });
+});
+
+describe("refusals from more than one gateway", () => {
+  it("keep each gateway on its key", async () => {
+    rotateKey();
+    await expect(gatewayFetch("/api/billing/plan")).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    // Another keyed gateway asks for its key too
+    await discovery.connectTo("http://other.test:18790");
+    expect(discovery.getState()).toMatchObject({
+      code: "key_required",
+      url: "http://other.test:18790",
+    });
+    // The first gateway still gets no sign-in token
+    expect(await sendAndFail("conv-two")).toBe(
+      "This gateway needs its API key.",
+    );
+    expect(chatTokens()).not.toContain("sign-in-token");
+  });
+});
+
 describe("something other than the gateway answering without the key", () => {
   it("never wipes the stored key when the answer is not a gateway", async () => {
     keylessAnswer = () =>

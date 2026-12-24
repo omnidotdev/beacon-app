@@ -109,10 +109,10 @@ function createGatewayClient(
   // The gateway key the open chat socket sent, if any, so only a refusal of
   // a key that was actually sent forgets it
   let socketKey: string | null = null;
-  // The self-hosted gateway that refused its key, until a new key is stored
-  // or a connect to it succeeds: no socket or sign-in retry is tried there
-  // meanwhile, since the gateway answers only its key
-  let keyRefusedBy: string | null = null;
+  // The self-hosted gateways that refused their key, each until a new key is
+  // stored or a connect to it succeeds: no socket or sign-in retry is tried
+  // there meanwhile, since such a gateway answers only its key
+  const keyRefusedBy = new Set<string>();
   let streamingContent = "";
   // Listeners for results the gateway delivers on its own (scheduled runs)
   const pushedListeners = new Set<PushedMessageListener>();
@@ -174,7 +174,7 @@ function createGatewayClient(
   discovery.subscribe((state) => {
     if (state.status === "connected") {
       gateway = state.gateway;
-      keyRefusedBy = null;
+      keyRefusedBy.delete(state.gateway.url);
       startNodeRegistration(state.gateway.url);
     } else if (state.status === "disconnected") {
       gateway = null;
@@ -187,7 +187,7 @@ function createGatewayClient(
     ) {
       // Wherever the refusal was seen (a request, the node socket, a
       // connect), the chat must not fall back to the sign-in token
-      keyRefusedBy = state.url;
+      keyRefusedBy.add(state.url);
     }
   });
 
@@ -228,14 +228,14 @@ function createGatewayClient(
   async function forgetRefusedKey(refusedKey: string): Promise<void> {
     const url = selfHostedUrl();
     if (!url) return;
-    keyRefusedBy = url;
+    keyRefusedBy.add(url);
     await getGatewayDiscovery().keyRefused(url, refusedKey);
   }
 
   /** Whether the gateway refused its key and no new one is stored yet */
   function awaitingNewKey(): boolean {
     const url = selfHostedUrl();
-    return url !== null && keyRefusedBy === url && !gatewayKey();
+    return url !== null && keyRefusedBy.has(url) && !gatewayKey();
   }
 
   /**
@@ -722,7 +722,7 @@ function createGatewayClient(
         connectWebSocket(sid);
         let ok = await waitForAuth();
 
-        // Auth failed — refresh token and retry once, unless the gateway
+        // Auth failed: refresh token and retry once, unless the gateway
         // refused its key (it takes no sign-in token)
         if (!ok && tokenRefresher && !awaitingNewKey()) {
           const fresh = await refreshAccessToken();

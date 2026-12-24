@@ -8,6 +8,7 @@ import { getCloudGatewayUrl, isCloudDeployment } from "../api";
 import { isNative } from "../platform";
 import {
   cachedGatewayKey,
+  forgetGatewayKey,
   forgetRefusedGatewayKey,
   GatewayKeyRequiredError,
   loadGatewayKey,
@@ -71,8 +72,9 @@ const LAST_GATEWAY_KEY = "beacon_last_gateway";
 class GatewayDiscovery {
   private connectionState: ConnectionState = { status: "disconnected" };
   private listeners: Set<(state: ConnectionState) => void> = new Set();
-  // The user dismissed the gateway's current request for its key
-  private keyPromptDismissed = false;
+  // The user dismissed a gateway's request for its key (Skip for now): the
+  // gateway's address, or null for whichever gateway is being reached
+  private keyPromptDismissed: { url: string | null } | null = null;
   private discoveredGateways: Map<string, DiscoveredGateway> = new Map();
   private mdnsBrowser: MdnsBrowser | null = null;
 
@@ -94,8 +96,9 @@ class GatewayDiscovery {
 
   /**
    * Call `callback` when a gateway asks for its key: at once if one is asking
-   * now, then each time one newly asks. A request the user dismissed (Skip
-   * for now in Setup) does not count until the gateway asks again
+   * now, then each time one newly asks. A gateway the user dismissed (Skip
+   * for now in Setup) does not count until a connect succeeds, a connect
+   * fails for another reason, or the app disconnects
    */
   onKeyRequired(callback: (url: string | undefined) => void): () => void {
     let asked = false;
@@ -104,7 +107,7 @@ class GatewayDiscovery {
         asked = false;
         return;
       }
-      if (!asked && !this.keyPromptDismissed) callback(state.url);
+      if (!asked && !this.isKeyPromptDismissed(state.url)) callback(state.url);
       asked = true;
     };
     listener(this.connectionState);
@@ -115,11 +118,25 @@ class GatewayDiscovery {
   }
 
   /**
-   * The user chose not to enter the key the gateway asks for now, so the app
-   * stops sending them to Setup until the gateway asks again
+   * The user chose not to enter the key for the gateway being reached, so the
+   * app stops sending them to Setup for it. Also covers a connect still in
+   * flight, so a Skip during Setup's own probe holds when the probe returns
    */
   dismissKeyPrompt(): void {
-    if (asksForKey(this.connectionState)) this.keyPromptDismissed = true;
+    const state = this.connectionState;
+    if (asksForKey(state)) {
+      this.keyPromptDismissed = { url: state.url ?? null };
+    } else if (state.status === "connecting") {
+      this.keyPromptDismissed = { url: state.gateway.url };
+    } else if (state.status === "discovering") {
+      // Not yet known which gateway answers
+      this.keyPromptDismissed = { url: null };
+    }
+  }
+
+  private isKeyPromptDismissed(url: string | undefined): boolean {
+    const dismissed = this.keyPromptDismissed;
+    return dismissed !== null && (dismissed.url === null || dismissed.url === url);
   }
 
   /**
@@ -319,14 +336,24 @@ class GatewayDiscovery {
    * late refusal of a key already replaced by a newer one changes nothing
    */
   async keyRefused(url: string, refusedKey: string): Promise<void> {
-    if (await forgetRefusedGatewayKey(url, refusedKey)) {
-      this.setState(keyRequiredState(url));
-    }
+    if (cachedGatewayKey(url) !== refusedKey) return;
+    // Drops the key from memory at once; ask for the key before waiting on
+    // storage, so nothing in between falls back to the sign-in token
+    const forgetting = forgetGatewayKey(url);
+    this.setState(keyRequiredState(url));
+    await forgetting;
   }
 
   private setState(state: ConnectionState): void {
-    // A dismissal covers only the request it dismissed
-    if (!asksForKey(state)) this.keyPromptDismissed = false;
+    // A dismissal lasts until a connect succeeds, fails for another reason,
+    // or the app disconnects
+    if (
+      state.status === "connected" ||
+      state.status === "disconnected" ||
+      (state.status === "error" && !asksForKey(state))
+    ) {
+      this.keyPromptDismissed = null;
+    }
     this.connectionState = state;
     this.notifyListeners();
   }

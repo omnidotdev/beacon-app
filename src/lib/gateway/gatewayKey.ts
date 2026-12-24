@@ -91,9 +91,8 @@ export async function saveGatewayKey(
 }
 
 /**
- * Forget the key for `gatewayUrl` outright. The app forgets a refused key
- * through `forgetRefusedGatewayKey`; tests reset with this
- * @knipignore
+ * Forget the key for `gatewayUrl`: from memory at once, then from storage.
+ * To forget a refused key, prefer `forgetRefusedGatewayKey`
  */
 export async function forgetGatewayKey(gatewayUrl: string): Promise<void> {
   const owner = gatewayKeyOwner(gatewayUrl);
