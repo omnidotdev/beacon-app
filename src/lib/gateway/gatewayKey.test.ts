@@ -10,6 +10,8 @@ import {
 
 /** A stand-in OS keychain */
 const keychain = new Map<string, string>();
+/** Make keychain reads fail, as a locked keychain might */
+let keychainReadFails = false;
 
 // Keep the real module's other exports, which other Tauri modules import
 const tauriCore = await import("@tauri-apps/api/core");
@@ -17,7 +19,10 @@ const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
   ...tauriCore,
   invoke: async (command: string, args: { key: string; value?: string }) => {
-    if (command === "get_secure_storage") return keychain.get(args.key) ?? null;
+    if (command === "get_secure_storage") {
+      if (keychainReadFails) throw new Error("secure storage read failed");
+      return keychain.get(args.key) ?? null;
+    }
     if (command === "set_secure_storage")
       keychain.set(args.key, args.value ?? "");
     if (command === "delete_secure_storage") keychain.delete(args.key);
@@ -37,6 +42,8 @@ const local = new Map<string, string>();
 /** Requests the stand-in gateway received, and how it answers */
 const requests: { url: string; authorization: string | null }[] = [];
 let gatewayKey = "operator-key";
+/** Make the stand-in gateway one with no key, answering everyone */
+let keyless = false;
 
 const STUBBED = ["window", "sessionStorage", "localStorage", "fetch"] as const;
 const originals = new Map<string, PropertyDescriptor | undefined>();
@@ -55,7 +62,7 @@ beforeAll(async () => {
     fetch: async (input: string, init?: RequestInit) => {
       const authorization = new Headers(init?.headers).get("Authorization");
       requests.push({ url: input, authorization });
-      if (authorization !== `Bearer ${gatewayKey}`)
+      if (!keyless && authorization !== `Bearer ${gatewayKey}`)
         return new Response("", { status: 401 });
       return Response.json({ device_id: "gw1", name: "Home", version: "1" });
     },
@@ -78,6 +85,8 @@ beforeEach(async () => {
   local.clear();
   requests.length = 0;
   gatewayKey = "operator-key";
+  keyless = false;
+  keychainReadFails = false;
   Reflect.deleteProperty(win, "__TAURI_INTERNALS__");
   for (const url of ["http://home:18790", "http://other:18790"])
     await gatewayKeyModule.forgetGatewayKey(url);
@@ -131,9 +140,12 @@ describe("connecting to a keyed gateway", () => {
     await gatewayKeyModule.saveGatewayKey("http://home:18790", "operator-key");
     await discovery.connectTo("http://home:18790");
     expect(discovery.getState().status).toBe("connected");
-    expect(requests.length).toBeGreaterThan(0);
+    // The key goes only to a gateway that asked for it
+    expect(requests.map((r) => r.authorization)).toContain(
+      "Bearer operator-key",
+    );
     for (const request of requests) {
-      expect(request.authorization).toBe("Bearer operator-key");
+      expect([null, "Bearer operator-key"]).toContain(request.authorization);
       expect(request.url).not.toContain("operator-key");
     }
   });
@@ -154,5 +166,32 @@ describe("connecting to a keyed gateway", () => {
     expect(discovery.getState()).toMatchObject({ code: "key_required" });
     expect(gatewayKeyModule.cachedGatewayKey("http://other:18790")).toBeNull();
     expect(session.size).toBe(0);
+  });
+
+  it("never sends or keeps a key for a gateway that has none", async () => {
+    keyless = true;
+    await gatewayKeyModule.saveGatewayKey("http://home:18790", "operator-key");
+    await discovery.connectTo("http://home:18790");
+    expect(discovery.getState().status).toBe("connected");
+    expect(requests.every((r) => r.authorization === null)).toBe(true);
+    expect(gatewayKeyModule.cachedGatewayKey("http://home:18790")).toBeNull();
+  });
+
+  it("keeps the stored key when the keychain fails to answer", async () => {
+    win.__TAURI_INTERNALS__ = {};
+    const locked = "http://locked:18790";
+    // Stored on an earlier run, so not loaded yet on this one
+    keychain.set(`beacon_gateway_key:${locked}`, "operator-key");
+    keychainReadFails = true;
+
+    // Asked for its key, but the stored one is not forgotten
+    await discovery.connectTo(locked);
+    expect(discovery.getState()).toMatchObject({ code: "key_required" });
+    expect([...keychain.values()]).toEqual(["operator-key"]);
+
+    // Once the keychain answers, the key is read again and works
+    keychainReadFails = false;
+    await discovery.connectTo(locked);
+    expect(discovery.getState().status).toBe("connected");
   });
 });

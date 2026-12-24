@@ -7,9 +7,9 @@
 import { getCloudGatewayUrl, isCloudDeployment } from "../api";
 import { isNative } from "../platform";
 import {
+  cachedGatewayKey,
   forgetGatewayKey,
   GatewayKeyRequiredError,
-  gatewayAuthHeaders,
   loadGatewayKey,
 } from "./gatewayKey";
 
@@ -266,10 +266,12 @@ class GatewayDiscovery {
   }
 
   /**
-   * The gateway at `url` refused its key (missing, wrong, or changed):
-   * forget the stored key and ask for it again, which sends the app to Setup
+   * The gateway at `url` refused `refusedKey` (wrong, or changed since):
+   * forget it and ask for the key again, which sends the app to Setup. A
+   * late refusal of a key already replaced by a newer one changes nothing
    */
-  async keyRefused(url: string): Promise<void> {
+  async keyRefused(url: string, refusedKey: string): Promise<void> {
+    if (cachedGatewayKey(url) !== refusedKey) return;
     await forgetGatewayKey(url);
     this.setState(keyRequiredState(url));
   }
@@ -359,12 +361,29 @@ function getProbeUrl(gatewayUrl: string): string {
   return `${gatewayUrl}/api/pair/gateway`;
 }
 
+/**
+ * Probe the gateway at `url`, sending its stored key only when the gateway
+ * asks for one. A gateway that answers without a key has none, so a stored
+ * key is forgotten: it would otherwise replace the sign-in token there and
+ * turn off node registration
+ */
 async function probeGateway(url: string): Promise<DiscoveredGateway> {
-  const probeUrl = getProbeUrl(url);
-  const response = await fetch(probeUrl, {
-    method: "GET",
-    headers: { Accept: "application/json", ...gatewayAuthHeaders(url) },
-  });
+  const probe = (key: string | null) =>
+    fetch(getProbeUrl(url), {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        ...(key && { Authorization: `Bearer ${key}` }),
+      },
+    });
+
+  const key = cachedGatewayKey(url);
+  let response = await probe(null);
+  if (response.status === 401 && key) {
+    response = await probe(key);
+  } else if (response.ok && key) {
+    await forgetGatewayKey(url);
+  }
 
   // A keyed gateway refuses a request without its key, or with a wrong one
   if (response.status === 401) {
@@ -392,9 +411,10 @@ async function probeGateway(url: string): Promise<DiscoveredGateway> {
 }
 
 /**
- * The error state for a failed connect to `url`. A gateway that refused its
- * key forgets the stored one (it was wrong or has changed), so the app asks
- * for it again
+ * The error state for a failed connect to `url`. A gateway that refused the
+ * key the probe sent forgets it (it was wrong or has changed), so the app asks
+ * for it again. With no key sent (none stored, or a keychain that did not
+ * answer), nothing is forgotten
  */
 async function connectError(
   error: unknown,
@@ -402,7 +422,7 @@ async function connectError(
   prefix: string,
 ): Promise<Extract<ConnectionState, { status: "error" }>> {
   if (error instanceof GatewayKeyRequiredError) {
-    await forgetGatewayKey(url);
+    if (cachedGatewayKey(url)) await forgetGatewayKey(url);
     return keyRequiredState(url);
   }
   return { status: "error", message: `${prefix}: ${error}` };

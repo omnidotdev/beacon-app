@@ -49,9 +49,16 @@ export async function loadGatewayKey(
   if (!owner) return null;
   if (loaded.has(owner)) return loaded.get(owner) ?? null;
 
-  let key: string | null = null;
+  let key: string | null;
   if (hasSecureStorage()) {
-    key = await secureGet(STORAGE_PREFIX + owner).catch(() => null);
+    try {
+      key = await secureGet(STORAGE_PREFIX + owner);
+    } catch {
+      // The keychain did not answer, which is not the same as holding no
+      // key: keep nothing, so the next load asks it again and nothing
+      // treats the stored key as missing
+      return null;
+    }
   } else {
     key = sessionStore()?.getItem(STORAGE_PREFIX + owner) ?? null;
   }

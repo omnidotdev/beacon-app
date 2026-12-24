@@ -57,6 +57,8 @@ const storage = (map: Map<string, string>) => ({
 /** Requests the stand-in gateway received, and the key it accepts */
 const requests: { url: string; headers: Headers }[] = [];
 let acceptedKey = "operator-key";
+/** Run while a request is in flight, before the gateway answers */
+let whileInFlight: (() => Promise<void>) | null = null;
 
 const STUBBED = [
   "WebSocket",
@@ -86,6 +88,7 @@ beforeAll(async () => {
     fetch: async (input: string, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
       requests.push({ url: input, headers });
+      await whileInFlight?.();
       if (headers.get("Authorization") !== `Bearer ${acceptedKey}`)
         return new Response("", { status: 401 });
       return Response.json({
@@ -115,6 +118,7 @@ afterAll(() => {
 beforeEach(async () => {
   Reflect.deleteProperty(win, "__TAURI_INTERNALS__");
   acceptedKey = "operator-key";
+  whileInFlight = null;
   client.setAccessToken?.("sign-in-token");
   await keys.saveGatewayKey(GATEWAY, "operator-key");
   await discovery.connectTo(GATEWAY);
@@ -148,6 +152,19 @@ describe("requests to a keyed gateway", () => {
       keys.GatewayKeyRequiredError,
     );
     expectKeyRequired();
+  });
+
+  it("keep a key entered while a refusal of the old one was in flight", async () => {
+    rotateKey();
+    whileInFlight = async () => {
+      whileInFlight = null;
+      await keys.saveGatewayKey(GATEWAY, "rotated-key");
+    };
+    await expect(client.getConversations()).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    expect(keys.cachedGatewayKey(GATEWAY)).toBe("rotated-key");
+    expect(discovery.getState().status).toBe("connected");
   });
 });
 
@@ -224,12 +241,69 @@ describe("the chat socket on a keyed gateway", () => {
   });
 });
 
+describe("a chat socket the gateway refuses without a key sent", () => {
+  it("neither forgets anything nor asks for a key", async () => {
+    // A gateway reached by its address that wants a sign-in, not a key
+    await keys.forgetGatewayKey(GATEWAY);
+    client.connect?.("conv-signin");
+    await Promise.resolve();
+    const [socket] = FakeSocket.all;
+    expect(JSON.parse(socket?.sent[0] ?? "{}").token).toBe("sign-in-token");
+    socket?.receive({
+      type: "error",
+      code: "auth_required",
+      message: "Authentication required. Please sign in.",
+    });
+    socket?.drop();
+    await Bun.sleep(10);
+    expect(discovery.getState().status).toBe("connected");
+  });
+});
+
+describe("a chat send the keyed gateway refuses", () => {
+  it("says the gateway needs its key, not a new sign-in", async () => {
+    let failed: string | null = null;
+    const sending = client.sendMessage(
+      "conv-send",
+      "Hi",
+      undefined,
+      undefined,
+      (error) => {
+        failed = error;
+      },
+    );
+    await Bun.sleep(10);
+    const socket = FakeSocket.all.find((s) => s.url.endsWith("/conv-send"));
+    socket?.receive({
+      type: "error",
+      code: "auth_required",
+      message: "This gateway needs its API key.",
+    });
+    socket?.drop();
+    await sending;
+    expect(failed as string | null).toBe("This gateway needs its API key.");
+  });
+});
+
 describe("node registration on a keyed gateway", () => {
-  it("is skipped, since the node socket cannot send the key's header", async () => {
+  it("sends the key as the node socket's first frame, never in the URL", async () => {
     win.__TAURI_INTERNALS__ = {};
     discovery.disconnect();
     await discovery.connectTo(GATEWAY);
     await Bun.sleep(10);
-    expect(FakeSocket.all.some((s) => s.url.includes("/ws/node"))).toBe(false);
+    const node = FakeSocket.all.find((s) => s.url.endsWith("/ws/node"));
+    expect(node?.url).toBe("ws://keyed.test:18790/ws/node");
+    expect(JSON.parse(node?.sent[0] ?? "{}")).toEqual({
+      type: "auth",
+      token: "operator-key",
+    });
+    expect(JSON.parse(node?.sent[1] ?? "{}").type).toBe("register");
+
+    // A refused key is forgotten and asked for again
+    node?.receive({ type: "error", code: "auth_required" });
+    node?.drop();
+    await Bun.sleep(10);
+    expectKeyRequired();
+    discovery.disconnect();
   });
 });

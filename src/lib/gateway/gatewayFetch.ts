@@ -28,7 +28,7 @@ export async function gatewayFetch<T>(
   }
   const res = await fetch(`${gatewayUrl}${path}`, { ...options, headers });
   if (res.status === 401 && key) {
-    await getGatewayDiscovery().keyRefused(gatewayUrl);
+    await getGatewayDiscovery().keyRefused(gatewayUrl, key);
     throw new GatewayKeyRequiredError();
   }
   if (!res.ok) {
