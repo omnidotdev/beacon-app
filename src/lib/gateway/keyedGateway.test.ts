@@ -5,6 +5,7 @@ import {
   describe,
   expect,
   it,
+  mock,
 } from "bun:test";
 
 // The app against a self-hosted gateway that has `BEACON_API_KEY` set: every
@@ -606,3 +607,56 @@ describe("something other than the gateway answering without the key", () => {
     expect([...session.values()]).not.toContain("operator-key");
   });
 });
+
+describe("the Setup page when the gateway asks for its key", () => {
+  it("shows the gateway step with the form open on the gateway's address", async () => {
+    const { keyPrompt } = await import("./setupFlow");
+    rotateKey();
+    await expect(client.getConversations()).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    expect(keyPrompt(discovery.getState())).toEqual({
+      step: "gateway",
+      url: GATEWAY,
+    });
+    expect(keyPrompt({ status: "discovering" })).toBeNull();
+  });
+
+  it("offers Skip for now on the gateway step", async () => {
+    // Render the page outside a router: the route returns its options
+    const router = await import("@tanstack/react-router");
+    mock.module("@tanstack/react-router", () => ({
+      ...router,
+      createFileRoute: () => (options: object) => ({ options }),
+      useNavigate: () => () => {},
+    }));
+    // Sign-in needs the app's auth settings, which tests do not have
+    mock.module("@/lib/auth/signIn", () => ({ default: () => {} }));
+    const { Route } = await import("@/routes/_public/setup");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const Page = Route.options.component;
+    if (!Page) throw new Error("the setup route has no component");
+    const html = renderToStaticMarkup(createElement(Page));
+    expect(html).toContain("Connect to Gateway");
+    expect(html).toContain("Skip for now");
+  });
+
+  it("lets Skip leave Setup without being sent back", async () => {
+    const { skipSetup } = await import("./setupFlow");
+    rotateKey();
+    await expect(client.getConversations()).rejects.toBeInstanceOf(
+      keys.GatewayKeyRequiredError,
+    );
+    let leftSetup = false;
+    skipSetup(() => {
+      leftSetup = true;
+    });
+    expect(leftSetup).toBe(true);
+    const asked: (string | undefined)[] = [];
+    const stop = discovery.onKeyRequired((url) => asked.push(url));
+    expect(asked).toEqual([]);
+    stop();
+  });
+});
+

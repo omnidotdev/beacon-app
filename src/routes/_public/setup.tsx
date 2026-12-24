@@ -11,6 +11,7 @@ import {
   getGatewayDiscovery,
 } from "@/lib/gateway";
 import { normalizeGatewayUrl } from "@/lib/gateway/discovery";
+import { keyPrompt, skipSetup } from "@/lib/gateway/setupFlow";
 import {
   forgetRefusedGatewayKey,
   GatewayKeyRequiredError,
@@ -93,9 +94,11 @@ function SetupPage() {
         checkProviderStatus(state.gateway.url);
       }
       // A keyed gateway: ask for its key in the manual form
-      if (state.status === "error" && state.code === "key_required") {
+      const prompt = keyPrompt(state);
+      if (prompt) {
+        setStep(prompt.step);
         setShowManual(true);
-        if (state.url) setManualUrl(state.url);
+        if (prompt.url) setManualUrl(prompt.url);
         setError(KEY_REQUIRED_MESSAGE);
       }
     });
@@ -187,11 +190,8 @@ function SetupPage() {
     }
   };
 
-  const handleSkipToApp = () => {
-    // Skipping a gateway's request for its key is not undone by the app
-    getGatewayDiscovery().dismissKeyPrompt();
-    navigate({ to: "/" });
-  };
+  // Skipping a gateway's request for its key is not undone by the app
+  const handleSkipToApp = () => skipSetup(() => navigate({ to: "/" }));
 
   const isConnecting = connectionState.status === "connecting";
   const isDiscovering = connectionState.status === "discovering";
@@ -496,6 +496,14 @@ function SetupPage() {
         <p className="mt-4 text-center text-xs text-muted-foreground/60">
           Cloud features require an Omni account
         </p>
+
+        <button
+          type="button"
+          onClick={handleSkipToApp}
+          className="btn-glass mt-6 w-full rounded-xl px-4 py-3 text-muted-foreground"
+        >
+          Skip for now
+        </button>
       </div>
     </div>
   );

@@ -73,7 +73,8 @@ class GatewayDiscovery {
   private connectionState: ConnectionState = { status: "disconnected" };
   private listeners: Set<(state: ConnectionState) => void> = new Set();
   // The user dismissed a gateway's request for its key (Skip for now): the
-  // gateway's address, or null for whichever gateway is being reached
+  // gateway's address, or null when skipped while discovering, which covers
+  // only the first gateway that then asks
   private keyPromptDismissed: { url: string | null } | null = null;
   private discoveredGateways: Map<string, DiscoveredGateway> = new Map();
   private mdnsBrowser: MdnsBrowser | null = null;
