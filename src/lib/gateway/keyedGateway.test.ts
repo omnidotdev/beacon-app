@@ -659,4 +659,3 @@ describe("the Setup page when the gateway asks for its key", () => {
     stop();
   });
 });
-

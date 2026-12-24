@@ -11,13 +11,13 @@ import {
   getGatewayDiscovery,
 } from "@/lib/gateway";
 import { normalizeGatewayUrl } from "@/lib/gateway/discovery";
-import { keyPrompt, skipSetup } from "@/lib/gateway/setupFlow";
 import {
   forgetRefusedGatewayKey,
   GatewayKeyRequiredError,
   gatewayAuthHeaders,
   saveGatewayKey,
 } from "@/lib/gateway/gatewayKey";
+import { keyPrompt, skipSetup } from "@/lib/gateway/setupFlow";
 import createMetaTags from "@/lib/util/createMetaTags";
 
 export const Route = createFileRoute("/_public/setup")({
