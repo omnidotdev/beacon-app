@@ -1,5 +1,29 @@
 # @omnidotdev/beacon-app
 
+## 0.5.0
+
+### Minor Changes
+
+- [#75](https://github.com/omnidotdev/beacon-app/pull/75) [`52f9c1b`](https://github.com/omnidotdev/beacon-app/commit/52f9c1bf779ff7b34d17e92ced670cac5a22494e) Thanks [@coopbri](https://github.com/coopbri)! - Attached images that don't pass Omni's content check now say so plainly, with a next step and a support contact. When the check can't run, a separate message asks you to try again.
+
+### Patch Changes
+
+- [#74](https://github.com/omnidotdev/beacon-app/pull/74) [`63caaac`](https://github.com/omnidotdev/beacon-app/commit/63caaac0c6ad5bc43eea543d95a3f087b664d899) Thanks [@coopbri](https://github.com/coopbri)! - Self-hosted installs no longer trust a client-sent `cf-connecting-ip` header for sign-in rate limits and session IPs. Set `TRUSTED_PROXY_HEADERS=cf-connecting-ip` when the app runs behind Cloudflare.
+
+- [#72](https://github.com/omnidotdev/beacon-app/pull/72) [`444163b`](https://github.com/omnidotdev/beacon-app/commit/444163b1ab028916fdd1a8d07074b63089e33634) Thanks [@coopbri](https://github.com/coopbri)! - The Free plan description now matches the plan catalog.
+
+- [#83](https://github.com/omnidotdev/beacon-app/pull/83) [`c0f9500`](https://github.com/omnidotdev/beacon-app/commit/c0f950029b3f95216dffe75c4471f40fdb8f0d35) Thanks [@coopbri](https://github.com/coopbri)! - The app can now connect to a self-hosted gateway that has an API key: enter the key with the gateway's address in setup, and the app keeps it in the device's keychain, or for the current tab on the web. If the gateway later refuses the key, the app forgets it and asks for it again in setup.
+
+- [#82](https://github.com/omnidotdev/beacon-app/pull/82) [`6892d6b`](https://github.com/omnidotdev/beacon-app/commit/6892d6b2810ff627fcfb4fe69833d28410a25f02) Thanks [@coopbri](https://github.com/coopbri)! - The desktop and iOS apps now keep their device identity in the operating system's keychain instead of browser storage, and move an existing identity there on first launch so the device keeps its ID.
+
+- [#79](https://github.com/omnidotdev/beacon-app/pull/79) [`dbcb703`](https://github.com/omnidotdev/beacon-app/commit/dbcb703bb599de762aeb926bc85cb54b1f2d7a8c) Thanks [@coopbri](https://github.com/coopbri)! - When a gateway is already holding as many devices as it allows, the app stops retrying until you connect again, instead of reconnecting over and over.
+
+- [#78](https://github.com/omnidotdev/beacon-app/pull/78) [`cc0e792`](https://github.com/omnidotdev/beacon-app/commit/cc0e7928a7cacd7362c3a1b3b9e8cadd695a3bff) Thanks [@coopbri](https://github.com/coopbri)! - A scheduled run's result that arrives while Beacon is replying now shows as its own message instead of inside the reply, and it is saved to the chat Beacon kept it in.
+
+- [#77](https://github.com/omnidotdev/beacon-app/pull/77) [`1d071ec`](https://github.com/omnidotdev/beacon-app/commit/1d071ecdb2c475a8029c7f9c4cd574b14343d363) Thanks [@coopbri](https://github.com/coopbri)! - A scheduled run's result now shows as its own message, in the chat you last opened or in a new chat named after it, instead of being added to the start of your next reply. A reply cut off by a lost connection no longer carries into the next one.
+
+- [#85](https://github.com/omnidotdev/beacon-app/pull/85) [`438ec94`](https://github.com/omnidotdev/beacon-app/commit/438ec942afffdc877085135a4d4f12fda30ebb16) Thanks [@coopbri](https://github.com/coopbri)! - The AI providers settings no longer say that signing in with Omni gives cross-device sync, which is not available yet.
+
 ## 0.4.1
 
 ### Patch Changes
