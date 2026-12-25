@@ -265,8 +265,8 @@ function SettingsPage() {
                             Omni Synapse
                           </h4>
                           <p className="mt-1 text-sm text-muted-foreground">
-                            Sign in with Omni for current Claude models,
-                            credits, and cross-device sync
+                            Sign in with Omni for current Claude models, billed
+                            to your AI credits
                           </p>
                         </div>
                         <a
