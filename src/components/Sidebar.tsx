@@ -194,7 +194,7 @@ function Sidebar({
 
   return (
     <aside
-      className={`flex w-72 flex-col overflow-y-auto overscroll-contain rounded-none border-r border-border bg-background max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-50 max-md:w-full max-md:shadow-2xl max-md:transition-transform max-md:duration-300 max-md:ease-out ${
+      className={`pt-safe max-md:pb-safe flex w-72 flex-col overflow-y-auto overscroll-contain rounded-none border-r border-border bg-background max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-50 max-md:w-full max-md:shadow-2xl max-md:transition-transform max-md:duration-300 max-md:ease-out ${
         isOpen ? "max-md:translate-x-0" : "max-md:translate-x-full"
       } ${isCollapsed ? "md:hidden" : ""}`}
     >

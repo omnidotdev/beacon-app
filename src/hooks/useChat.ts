@@ -135,6 +135,15 @@ export function useChat({
       let kept: localDb.NewAttachment[] = [];
 
       if (attached.length) {
+        // Attachments are checked by the web app's server, which the native
+        // app does not have
+        if (isNative()) {
+          return {
+            ok: false,
+            error: "Attachments aren't available in the app yet.",
+          };
+        }
+
         const files = attached.filter((a) => a.kind === "document");
         let prepared: Awaited<ReturnType<typeof prepareChatAttachments>>;
 

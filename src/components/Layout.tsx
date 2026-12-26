@@ -19,7 +19,7 @@ function Layout() {
   });
 
   return (
-    <div className="relative flex h-dvh w-full overflow-hidden">
+    <div className="pb-safe-keyboard relative flex h-dvh w-full overflow-hidden">
       {/* Mobile backdrop */}
       {sidebarOpen && (
         <button
@@ -37,9 +37,9 @@ function Layout() {
         onClose={() => setSidebarOpen(false)}
       />
 
-      <main className="flex flex-1 flex-col overflow-hidden">
+      <main className="flex flex-1 flex-col overflow-hidden md:pt-safe">
         {/* Mobile header */}
-        <header className="glass-panel flex h-14 items-center justify-between border-b border-border/50 px-4 md:hidden">
+        <header className="glass-panel pt-safe box-content flex h-14 items-center justify-between border-b border-border/50 px-4 md:hidden">
           <Link
             to="/"
             className="flex items-center gap-2 transition-all hover:drop-shadow-[0_0_8px_var(--color-primary)] active:scale-95"

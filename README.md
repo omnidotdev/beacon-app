@@ -62,12 +62,27 @@ Native app icons are built from `src-tauri/icons/source`: the Beacon mark sized 
 ## Building
 
 ```bash
-# Web
-bun build
+# Web (server-rendered)
+bun run build
 
 # Desktop
 bun tauri build
+
+# Android
+bun tauri android build --apk
 ```
+
+### Native app
+
+The desktop and mobile apps ship a static single-page build with no server: `bun run build:spa` (`vite.config.tauri.ts`, TanStack Start in SPA mode) writes `dist/client`, which Tauri bundles. `bun tauri dev` / `bun android:dev` serve the same build with `bun run dev:spa`. The web build (`vite.config.ts`, with server rendering) is only for the hosted web app.
+
+The native app runs in local gateway mode: it opens Setup to connect or pair your own Beacon gateway (found on the local network, entered by address, or scanned from a pairing code), then reopens it on later launches. Omni sign-in, plan prices and file attachments come from the web app's server, so they are off in the native app.
+
+A gateway on your network is usually plain `http://`. Android allows cleartext traffic (`src-tauri/gen/android/app/src/main/res/xml/network_security_config.xml`), and the app itself sends plain http only to local addresses: loopback, private and link-local IPs, single-label names, and local domains such as `.local`. Any other gateway needs an `https://` address.
+
+On Android 17 and later the app asks for local network access on launch, which it needs to reach a gateway on your network.
+
+`src-tauri/gen/android` is committed. After `tauri android init`, run `bun android:patch` (`scripts/patchAndroidMainActivity.ts`) and commit the result: it rewrites `MainActivity.kt` to ask for local network access, mark the page hidden while the app is in the background, and publish the real status bar, navigation bar and keyboard heights as `--safe-top`, `--safe-bottom` and `--keyboard-inset` (the Android WebView does not report them through `env(safe-area-inset-*)`). The layout pads by these with the `pt-safe`, `pb-safe` and `pb-safe-keyboard` utilities in `src/index.css`.
 
 ## License
 

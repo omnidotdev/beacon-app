@@ -31,6 +31,8 @@ import {
   yearlySavingsPercent,
 } from "@/lib/billing/pricingPlans";
 import app from "@/lib/config/app.config";
+import { hasLastGateway } from "@/lib/gateway/discovery";
+import { isNative } from "@/lib/platform";
 import createMetaTags from "@/lib/util/createMetaTags";
 import { signOutLocal } from "@/server/functions/auth";
 
@@ -42,6 +44,11 @@ export const Route = createFileRoute("/_public/")({
   beforeLoad: async ({ context: { session }, preload, search }) => {
     // skip data-driven work during hover-preload so the landing link does not navigate or sign out on hover
     if (preload) return;
+
+    // The native app has no web sign-in: it opens on the user's own gateway,
+    // or on Setup to connect or pair one
+    if (isNative())
+      throw redirect({ to: hasLastGateway() ? "/chat" : "/setup" });
 
     // Redirect fully provisioned users to the app
     if (session?.user?.identityProviderId)

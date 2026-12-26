@@ -1,3 +1,4 @@
+import { isNative } from "@/lib/platform";
 import { signOutLocal } from "@/server/functions/auth";
 
 /**
@@ -7,6 +8,12 @@ import { signOutLocal } from "@/server/functions/auth";
  * to also clear the identity provider session
  */
 const signOut = async () => {
+  // The native app has no web sign-in to end
+  if (isNative()) {
+    window.location.href = "/";
+    return;
+  }
+
   const { idpLogoutUrl } = await signOutLocal();
 
   // Redirect to IDP for federated logout, or fallback to root

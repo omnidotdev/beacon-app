@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A Beacon gateway on the user's own network answers over plain http at a
+  private address or a local name. Android cannot limit cleartext to address
+  ranges, so it is allowed here and the app itself only sends plain http to
+  local addresses (src/lib/gateway/localAddress.ts). Everything else is https.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
