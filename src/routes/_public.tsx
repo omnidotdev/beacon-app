@@ -13,7 +13,7 @@ import {
   RiTwitterXLine as XIcon2,
 } from "react-icons/ri";
 
-import { BeaconLogo } from "@/components/Sidebar";
+import BeaconLogo from "@/components/BeaconLogo";
 import signIn from "@/lib/auth/signIn";
 import signOut from "@/lib/auth/signOut";
 import app from "@/lib/config/app.config";

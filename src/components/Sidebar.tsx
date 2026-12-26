@@ -11,13 +11,11 @@ import {
   ChevronDown,
   ExternalLink,
   LayoutDashboard,
-  Loader2,
   LogIn,
   LogOut,
   MessageSquare,
   Moon,
   Plus,
-  RefreshCw,
   Settings,
   Sun,
   Users,
@@ -33,30 +31,21 @@ import {
   RiGithubLine,
   RiTwitterXLine,
 } from "react-icons/ri";
-import {
-  useCreateConversation,
-  usePersona,
-  usePersonas,
-  useTheme,
-} from "@/hooks";
+import { useCreateConversation, usePersona, useTheme } from "@/hooks";
 import { isCloudDeployment } from "@/lib/api";
 import signOut from "@/lib/auth/signOut";
 import app from "@/lib/config/app.config";
 import { ACCOUNT_URL } from "@/lib/config/env.config";
-import { NO_PERSONA, NO_PERSONA_ID } from "@/lib/persona";
+import BeaconLogo from "./BeaconLogo";
 import ConversationList from "./ConversationList";
+import PersonaAvatar, { getInitials } from "./personas/PersonaAvatar";
+import PersonaList from "./personas/PersonaList";
 
 interface NavItem {
   to: string;
   label: string;
   icon: React.ReactNode;
   comingSoon?: boolean;
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 const navItems: NavItem[] = [
@@ -85,13 +74,6 @@ function Sidebar({
   const { session } = useRouteContext({ from: "__root__" });
   const { data: persona, isLoading: personaLoading } = usePersona();
   const createConversation = useCreateConversation();
-  const {
-    data: personas,
-    isLoading: personasLoading,
-    isError: personasError,
-    refetch: refetchPersonas,
-    switchPersona,
-  } = usePersonas();
   const { theme, setTheme } = useTheme();
   const [personaDropdownOpen, setPersonaDropdownOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
@@ -112,9 +94,10 @@ function Sidebar({
   const isAuthenticated = !!session?.user?.id && !!session?.accessToken;
   const showUserSection = isAuthenticated;
 
-  const handlePersonaSwitch = (personaId: string) => {
-    switchPersona(personaId);
+  // A pick closes the dropdown and, on phones, the drawer too
+  const handlePersonaSelected = () => {
     setPersonaDropdownOpen(false);
+    onClose?.();
   };
 
   // Calculate dropdown position synchronously before opening
@@ -256,17 +239,12 @@ function Sidebar({
             }
             className="persona-card flex w-full items-center gap-3 rounded-xl p-3"
           >
-            {persona?.id === NO_PERSONA_ID ? (
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary">
-                <BeaconLogo className="h-5 w-5" />
-              </div>
-            ) : (
-              <PersonaAvatar
-                name={persona?.name ?? "Assistant"}
-                avatar={persona?.avatar ?? undefined}
-                size="md"
-              />
-            )}
+            <PersonaAvatar
+              id={persona?.id}
+              name={persona?.name ?? "Assistant"}
+              avatar={persona?.avatar}
+              size="md"
+            />
             <div className="min-w-0 flex-1 text-left">
               <p className="truncate text-sm font-medium text-text">
                 {persona?.name ?? "Assistant"}
@@ -297,99 +275,7 @@ function Sidebar({
                 isolation: "isolate",
               }}
             >
-              {personasLoading ? (
-                <div className="flex items-center justify-center gap-2 p-3 text-muted-foreground">
-                  <Loader2 size={16} className="animate-spin" />
-                  <span className="text-sm">Loading personas...</span>
-                </div>
-              ) : personasError || (!personas?.length && !persona) ? (
-                <div className="flex flex-col items-center gap-2 p-3 text-center">
-                  <p className="text-sm text-muted-foreground">
-                    Unable to load personas
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => refetchPersonas()}
-                    className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-primary transition-colors hover:bg-primary/10"
-                  >
-                    <RefreshCw size={12} />
-                    Retry
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handlePersonaSwitch(NO_PERSONA_ID)}
-                    className={`flex w-full items-center gap-3 rounded-lg p-2 transition-colors ${
-                      persona?.id === NO_PERSONA_ID
-                        ? "bg-primary/10"
-                        : "hover:bg-surface-elevated"
-                    }`}
-                  >
-                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary">
-                      <BeaconLogo className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0 flex-1 text-left">
-                      <span className="block text-sm text-text">
-                        {NO_PERSONA.name}
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {NO_PERSONA.tagline}
-                      </span>
-                    </div>
-                  </button>
-                  <div className="my-1 h-px bg-gradient-to-r from-transparent via-border to-transparent" />
-                  {(personas && personas.length > 0
-                    ? personas
-                    : persona
-                      ? [persona]
-                      : []
-                  ).map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handlePersonaSwitch(p.id)}
-                      className={`flex w-full items-center gap-3 rounded-lg p-2 transition-colors ${
-                        p.id === persona?.id
-                          ? "bg-primary/10"
-                          : "hover:bg-surface-elevated"
-                      }`}
-                    >
-                      <PersonaAvatar
-                        name={p.name}
-                        avatar={p.avatar ?? undefined}
-                        size="sm"
-                      />
-                      <div className="min-w-0 flex-1 text-left">
-                        <span className="block text-sm text-text">
-                          {p.name}
-                        </span>
-                        {p.tagline && (
-                          <span className="block text-xs text-muted-foreground">
-                            {p.tagline}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                  <div className="mt-1 px-2 pt-1">
-                    <div className="mb-2 h-px bg-gradient-to-r from-transparent via-primary/20 to-transparent" />
-                    <p className="text-center text-[11px] text-muted-foreground/60">
-                      More coming soon, including custom personas.{" "}
-                      <a
-                        href="https://x.com/omnidotdev"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-0.5 text-primary/60 transition-colors hover:text-primary"
-                      >
-                        Follow us on{" "}
-                        <RiTwitterXLine className="inline size-2.5" />
-                      </a>
-                    </p>
-                  </div>
-                </>
-              )}
+              <PersonaList onSelect={handlePersonaSelected} />
             </div>,
             document.body,
           )}
@@ -426,15 +312,25 @@ function Sidebar({
       {/* Group chats coming soon */}
       <div className="mx-3 mb-2 flex items-center gap-3 rounded-lg border border-dashed border-primary/20 bg-primary/5 px-3 py-2.5 max-md:hidden">
         <div className="flex -space-x-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/20 ring-2 ring-primary/5">
-            <Users size={10} className="text-primary/70" />
-          </div>
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/15 ring-2 ring-primary/5">
-            <Users size={10} className="text-primary/60" />
-          </div>
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 ring-2 ring-primary/5">
-            <Users size={10} className="text-primary/50" />
-          </div>
+          {/* Opaque bases, so the overlapping circles do not show through */}
+          {(
+            [
+              ["bg-primary/20", "text-primary/70"],
+              ["bg-primary/15", "text-primary/60"],
+              ["bg-primary/10", "text-primary/50"],
+            ] as const
+          ).map(([tint, tone]) => (
+            <div
+              key={tint}
+              className="rounded-full bg-background ring-2 ring-primary/5"
+            >
+              <div
+                className={`flex h-6 w-6 items-center justify-center rounded-full ${tint}`}
+              >
+                <Users size={10} className={tone} />
+              </div>
+            </div>
+          ))}
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium text-primary/70">Group chats</p>
@@ -655,45 +551,4 @@ function Sidebar({
   );
 }
 
-interface PersonaAvatarProps {
-  name: string;
-  avatar?: string;
-  size?: "sm" | "md" | "lg";
-}
-
-function PersonaAvatar({ name, avatar, size = "md" }: PersonaAvatarProps) {
-  const sizeClasses = {
-    sm: "h-7 w-7 text-xs",
-    md: "h-10 w-10 text-sm",
-    lg: "h-12 w-12 text-base",
-  };
-
-  if (avatar) {
-    return (
-      <img
-        src={avatar}
-        alt={name}
-        className={`${sizeClasses[size]} rounded-full object-cover ring-2 ring-primary/20`}
-      />
-    );
-  }
-
-  return (
-    <div
-      className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 font-semibold text-primary`}
-    >
-      {getInitials(name)}
-    </div>
-  );
-}
-
-/**
- * Beacon's mark, the synced catalog logo (`bun brand:sync`). Decorative: every
- * placement sits beside a name or inside a labeled control
- */
-function BeaconLogo({ className }: { className?: string }) {
-  return <img src="/brand/mark.svg" alt="" aria-hidden className={className} />;
-}
-
-export { BeaconLogo };
 export default Sidebar;
