@@ -155,7 +155,7 @@ function SettingsPage() {
                       className="h-14 w-14 rounded-full object-cover ring-2 ring-primary/20"
                     />
                   ) : (
-                    <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-primary/30 to-primary/10 ring-2 ring-primary/20">
+                    <div className="flex h-14 w-14 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 ring-2 ring-primary/20">
                       <span className="text-xl font-semibold text-primary">
                         {session.user.name?.[0] ??
                           session.user.email?.[0] ??
@@ -214,11 +214,11 @@ function SettingsPage() {
                   className="h-14 w-14 rounded-full object-cover ring-2 ring-primary/20"
                 />
               ) : persona?.id === NO_PERSONA_ID ? (
-                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-primary/30 to-primary/10 text-primary ring-2 ring-primary/20">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary ring-2 ring-primary/20">
                   <BeaconLogo className="h-7 w-7" />
                 </div>
               ) : (
-                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-primary/30 to-primary/10 ring-2 ring-primary/20">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 ring-2 ring-primary/20">
                   <span className="text-xl font-semibold text-primary">
                     {persona?.name?.[0] ?? "O"}
                   </span>

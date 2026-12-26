@@ -257,7 +257,7 @@ function Sidebar({
             className="persona-card flex w-full items-center gap-3 rounded-xl p-3"
           >
             {persona?.id === NO_PERSONA_ID ? (
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-primary/30 to-primary/10 text-primary">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary">
                 <BeaconLogo className="h-5 w-5" />
               </div>
             ) : (
@@ -327,7 +327,7 @@ function Sidebar({
                         : "hover:bg-surface-elevated"
                     }`}
                   >
-                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-primary/30 to-primary/10 text-primary">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary">
                       <BeaconLogo className="h-4 w-4" />
                     </div>
                     <div className="min-w-0 flex-1 text-left">
@@ -517,7 +517,7 @@ function Sidebar({
                   className="h-8 w-8 rounded-full object-cover ring-2 ring-primary/20"
                 />
               ) : (
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-primary/30 to-primary/10 text-sm font-semibold text-primary">
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-sm font-semibold text-primary">
                   {getInitials(session.user.name ?? session.user.email ?? "U")}
                 </div>
               )}
@@ -680,7 +680,7 @@ function PersonaAvatar({ name, avatar, size = "md" }: PersonaAvatarProps) {
 
   return (
     <div
-      className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-gradient-to-br from-primary/30 to-primary/10 font-semibold text-primary`}
+      className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 font-semibold text-primary`}
     >
       {getInitials(name)}
     </div>
