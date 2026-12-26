@@ -16,13 +16,12 @@ use tokio::sync::RwLock;
 
 mod commands;
 mod gateway;
+mod mdns;
 mod secure_storage;
 
 use commands::{
-    // Gateway management
-    get_gateway_status, start_gateway, stop_gateway,
-    // Storage commands
-    delete_secure_storage, get_secure_storage, set_secure_storage,
+    delete_secure_storage, get_gateway_status, get_secure_storage, set_secure_storage,
+    start_gateway, start_mdns_discovery, stop_gateway, stop_mdns_discovery,
 };
 
 /// Gateway connection state
@@ -59,7 +58,10 @@ pub struct AppState {
 impl AppState {
     /// Check if connected to a gateway
     pub async fn is_connected(&self) -> bool {
-        matches!(&*self.gateway_state.read().await, GatewayState::Connected { .. })
+        matches!(
+            &*self.gateway_state.read().await,
+            GatewayState::Connected { .. }
+        )
     }
 
     /// Get the current gateway URL if connected
@@ -76,7 +78,8 @@ pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("beacon_app=info".parse().unwrap()),
+                .add_directive("beacon_app=info".parse().unwrap())
+                .add_directive("beacon_app_lib=info".parse().unwrap()),
         )
         .init();
 
@@ -115,6 +118,7 @@ pub fn run() {
 
     builder
         .manage(state.clone())
+        .manage(mdns::MdnsState::default())
         .setup(move |app| {
             // Show window (mobile apps have no window to show)
             #[cfg(desktop)]
@@ -135,6 +139,9 @@ pub fn run() {
             get_gateway_status,
             start_gateway,
             stop_gateway,
+            // Local network discovery
+            start_mdns_discovery,
+            stop_mdns_discovery,
             // Secure storage
             get_secure_storage,
             set_secure_storage,

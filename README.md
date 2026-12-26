@@ -82,7 +82,9 @@ A gateway on your network is usually plain `http://`. Android allows cleartext t
 
 On Android 17 and later the app asks for local network access on launch, which it needs to reach a gateway on your network.
 
-`src-tauri/gen/android` is committed. After `tauri android init`, run `bun android:patch` (`scripts/patchAndroidMainActivity.ts`) and commit the result: it rewrites `MainActivity.kt` to ask for local network access, mark the page hidden while the app is in the background, and publish the real status bar, navigation bar and keyboard heights as `--safe-top`, `--safe-bottom` and `--keyboard-inset` (the Android WebView does not report them through `env(safe-area-inset-*)`). The layout pads by these with the `pt-safe`, `pb-safe` and `pb-safe-keyboard` utilities in `src/index.css`.
+Setup finds gateways on your network on its own: the app browses mDNS for `_beacon-gateway._tcp`, the service a gateway advertises, and lists each one it finds as "Auto-discovered" (`src-tauri/src/mdns.rs`). On Android it holds a Wi-Fi multicast lock (`CHANGE_WIFI_MULTICAST_STATE`) only while Setup is searching and the app is on screen, since most phones drop mDNS replies without one.
+
+`src-tauri/gen/android` is committed. After `tauri android init`, run `bun android:patch` (`scripts/patchAndroidMainActivity.ts`) and commit the result: it rewrites `MainActivity.kt` to ask for local network access, hold the multicast lock while discovery runs (and declares `CHANGE_WIFI_MULTICAST_STATE` in the manifest), mark the page hidden while the app is in the background, and publish the real status bar, navigation bar and keyboard heights as `--safe-top`, `--safe-bottom` and `--keyboard-inset` (the Android WebView does not report them through `env(safe-area-inset-*)`). The layout pads by these with the `pt-safe`, `pb-safe` and `pb-safe-keyboard` utilities in `src/index.css`.
 
 ## License
 

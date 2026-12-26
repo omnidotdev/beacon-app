@@ -173,10 +173,7 @@ fn find_gateway_binary() -> Result<std::path::PathBuf, String> {
     }
 
     // 3. System PATH
-    if let Ok(output) = std::process::Command::new("which")
-        .arg("beacon")
-        .output()
-    {
+    if let Ok(output) = std::process::Command::new("which").arg("beacon").output() {
         if output.status.success() {
             let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
             if !path.is_empty() {
@@ -212,7 +209,11 @@ pub async fn monitor_sidecar(state: Arc<AppState>) {
         tokio::time::sleep(HEALTH_CHECK_INTERVAL).await;
 
         let current_state = state.gateway_state.read().await.clone();
-        if let GatewayState::Connected { url, is_sidecar: true } = current_state {
+        if let GatewayState::Connected {
+            url,
+            is_sidecar: true,
+        } = current_state
+        {
             if !probe_gateway(&url).await {
                 tracing::warn!("gateway sidecar health check failed");
 

@@ -1,10 +1,14 @@
 package dev.omni.beacon
 
+import android.content.Context
 import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.Keep
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -16,6 +20,8 @@ private const val LOCAL_NETWORK_SDK = 37
 
 class MainActivity : TauriActivity() {
   private var appWebView: WebView? = null
+  private var multicastLock: WifiManager.MulticastLock? = null
+  private var multicastWanted = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -37,11 +43,47 @@ class MainActivity : TauriActivity() {
   override fun onStart() {
     super.onStart()
     appWebView?.onResume()
+    if (multicastWanted) acquireMulticastLock()
   }
 
   override fun onStop() {
     appWebView?.onPause()
+    releaseMulticastLock()
     super.onStop()
+  }
+
+  // Called over JNI from src-tauri/src/mdns.rs, on the main thread, when local
+  // network discovery starts or stops. Wi-Fi drops mDNS replies unless the app
+  // holds a multicast lock. Kept by name for R8, since only native code calls it
+  @Keep
+  fun setMulticastWanted(wanted: Boolean) {
+    multicastWanted = wanted
+    if (wanted) acquireMulticastLock() else releaseMulticastLock()
+  }
+
+  private fun acquireMulticastLock() {
+    try {
+      val lock = multicastLock
+        ?: (applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+          ?.createMulticastLock("beacon-mdns")
+          ?.apply { setReferenceCounted(false) }
+          ?.also { multicastLock = it }
+        ?: return
+      if (!lock.isHeld) {
+        lock.acquire()
+        Log.i("Beacon", "multicast lock held for gateway discovery")
+      }
+    } catch (e: RuntimeException) {
+      // Discovery still works on networks that pass multicast without a lock
+      Log.w("Beacon", "could not hold the multicast lock", e)
+    }
+  }
+
+  private fun releaseMulticastLock() {
+    multicastLock?.takeIf { it.isHeld }?.let {
+      it.release()
+      Log.i("Beacon", "multicast lock released")
+    }
   }
 
   // Publish the exact status-bar (top), nav-bar or gesture-pill (bottom) and

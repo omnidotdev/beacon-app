@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Receive mDNS replies while looking for a gateway on the network -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Android 17+: reach the user's Beacon gateway on the home network -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
