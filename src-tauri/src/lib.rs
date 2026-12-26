@@ -116,7 +116,8 @@ pub fn run() {
     builder
         .manage(state.clone())
         .setup(move |app| {
-            // Show window
+            // Show window (mobile apps have no window to show)
+            #[cfg(desktop)]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
             }
