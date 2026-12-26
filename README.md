@@ -49,13 +49,15 @@ On the cloud deployment, Beacon bills the signed-in user's personal workspace, l
 
 The product logo, favicons, and app icons come from the Omni product catalog (omni-api owns every product logo), not from hand-kept files. `bun brand:sync` pulls the kit for the `productId` in `src/lib/config/app.config.ts` into `public/brand/` (and copies the favicon to `public/favicon.ico`). The output is committed, so builds never depend on the network.
 
-Native app icons in `src-tauri/icons` are separate and not synced. Run it whenever the logo changes in the catalog, then commit `public/brand/` and `public/favicon.ico`:
+Run it whenever the logo changes in the catalog, then commit `public/brand/` and `public/favicon.ico`:
 
 ```sh
 bun brand:sync
 ```
 
 It skips the download when the committed kit is already current. An unknown product or a network failure prints a warning and exits successfully, leaving the committed kit in place.
+
+Native app icons are built from `src-tauri/icons/source`: the Beacon mark sized to the Android adaptive icon's safe zone as the foreground, a stone background, a monochrome layer for themed icons, and a rounded-square desktop icon. After changing an SVG there, render it to a 1024 px PNG (`rsvg-convert -w 1024 -h 1024 fg.svg -o fg.png`), then run `bun tauri icon src-tauri/icons/source/icon.json` to regenerate the desktop icons and the Android mipmaps in `src-tauri/gen/android`.
 
 ## Building
 
