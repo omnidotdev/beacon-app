@@ -385,6 +385,8 @@ class GatewayDiscovery {
 
 class MdnsBrowser {
   private running = false;
+  private unlisten: (() => void) | null = null;
+  private onVisible: (() => void) | null = null;
 
   constructor(private onGatewayFound: (gateway: DiscoveredGateway) => void) {}
 
@@ -397,7 +399,7 @@ class MdnsBrowser {
       const { listen } = await import("@tauri-apps/api/event");
 
       // Listen for discovered gateways
-      await listen<{
+      this.unlisten = await listen<{
         device_id: string;
         name: string;
         host: string;
@@ -427,6 +429,18 @@ class MdnsBrowser {
 
       // Start mDNS browsing
       await invoke("start_mdns_discovery");
+
+      // Android blocks a backgrounded app's network, and the browse backs off
+      // between queries, so search afresh on return rather than wait
+      this.onVisible = () => {
+        if (document.visibilityState !== "visible" || !this.running) return;
+        invoke("stop_mdns_discovery")
+          .then(() => invoke("start_mdns_discovery"))
+          .catch((error) => {
+            console.warn("[discovery] mDNS restart failed:", error);
+          });
+      };
+      document.addEventListener("visibilitychange", this.onVisible);
     } catch (error) {
       console.warn("[discovery] mDNS not available:", error);
     }
@@ -435,6 +449,14 @@ class MdnsBrowser {
   async stop(): Promise<void> {
     if (!this.running) return;
     this.running = false;
+
+    // Drop the listeners so a later browse does not stack more
+    this.unlisten?.();
+    this.unlisten = null;
+    if (this.onVisible) {
+      document.removeEventListener("visibilitychange", this.onVisible);
+      this.onVisible = null;
+    }
 
     try {
       const { invoke } = await import("@tauri-apps/api/core");

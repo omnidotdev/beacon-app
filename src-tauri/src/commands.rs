@@ -9,9 +9,9 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use crate::{gateway, secure_storage, AppState, GatewayState};
+use crate::{gateway, mdns, secure_storage, AppState, GatewayState};
 
 // === Gateway Management ===
 
@@ -103,6 +103,33 @@ pub async fn start_gateway(
 #[tauri::command]
 pub async fn stop_gateway(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     gateway::stop_sidecar(&state).await;
+    Ok(())
+}
+
+// === Local Network Discovery ===
+
+/// Start looking for gateways on the local network; each one found is sent
+/// to the webview as an `mdns-gateway-found` event. Starting again while a
+/// search runs does nothing
+///
+/// # Errors
+///
+/// Fails when the device cannot search the local network
+#[tauri::command]
+pub async fn start_mdns_discovery(
+    app: AppHandle,
+    state: State<'_, mdns::MdnsState>,
+) -> Result<(), mdns::MdnsError> {
+    mdns::start(&app, &state)
+}
+
+/// Stop looking for gateways on the local network
+#[tauri::command]
+pub async fn stop_mdns_discovery(
+    app: AppHandle,
+    state: State<'_, mdns::MdnsState>,
+) -> Result<(), mdns::MdnsError> {
+    mdns::stop(&app, &state);
     Ok(())
 }
 

@@ -43,6 +43,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Utilities
 directories = "6"
 
+# Local network gateway discovery (same major as the gateway's advertiser)
+mdns-sd = "0.11"
+
+# Android: ask MainActivity for the Wi-Fi multicast lock while browsing
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
 # OS keychain for secrets (device identity, gateway keys). No Android backend
 # exists, so Android reports secure storage as unavailable
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
