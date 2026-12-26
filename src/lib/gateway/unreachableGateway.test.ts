@@ -1,0 +1,258 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
+import type { Message } from "../api/types";
+
+// The app against a self-hosted gateway it could not reach when it started,
+// as when Android launches it in the background and blocks its network. A
+// later send or a return to the foreground reaches the gateway again, and a
+// gateway that stays out of reach is reported as such, never as a sign-in
+// problem
+
+const GATEWAY = "http://home.test:18790";
+
+/** A stand-in WebSocket that records every socket the app opens */
+class FakeSocket {
+  static readonly OPEN = 1;
+  static all: FakeSocket[] = [];
+  readyState = FakeSocket.OPEN;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onerror: ((error: unknown) => void) | null = null;
+  onclose: (() => void) | null = null;
+
+  constructor(readonly url: string) {
+    FakeSocket.all.push(this);
+    queueMicrotask(() => {
+      if (!reachable) {
+        // Never opens: the connection fails
+        this.readyState = 3;
+        this.onerror?.(new Error("unreachable"));
+        this.onclose?.();
+        return;
+      }
+      this.onopen?.();
+      // The self-hosted gateway takes the socket without a sign-in
+      this.receive({ type: "connected", session_id: url.split("/").pop() });
+    });
+  }
+
+  send(data: string) {
+    this.sent.push(data);
+  }
+
+  close() {}
+
+  /** Deliver a frame from the gateway */
+  receive(frame: object) {
+    this.onmessage?.({ data: JSON.stringify(frame) });
+  }
+}
+
+/** A stand-in Storage */
+const storage = (map: Map<string, string>) => ({
+  getItem: (key: string) => map.get(key) ?? null,
+  setItem: (key: string, value: string) => map.set(key, value),
+  removeItem: (key: string) => map.delete(key),
+});
+
+/** Whether the gateway can be reached (the app's network is allowed) */
+let reachable = false;
+
+/** A stand-in for `window` and `document` that can fire events */
+const windowEvents = new EventTarget();
+const documentEvents = new EventTarget();
+const doc = Object.assign(documentEvents, { visibilityState: "hidden" });
+const win = Object.assign(windowEvents, {
+  location: { hostname: "tauri.localhost", protocol: "http:" },
+});
+
+const STUBBED = [
+  "WebSocket",
+  "window",
+  "document",
+  "sessionStorage",
+  "localStorage",
+  "fetch",
+] as const;
+const originals = new Map<string, PropertyDescriptor | undefined>();
+const local = new Map<string, string>();
+
+let client: ReturnType<typeof import("./client").getGatewayClient>;
+let discovery: ReturnType<typeof import("./discovery").getGatewayDiscovery>;
+let GATEWAY_UNREACHABLE_MESSAGE: string;
+
+beforeAll(async () => {
+  for (const name of STUBBED)
+    originals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+  // The gateway this device reached before
+  local.set(
+    "beacon_last_gateway",
+    JSON.stringify({
+      id: "gw-home",
+      deviceId: "gw-home",
+      name: "Home",
+      url: GATEWAY,
+      version: "1",
+      persona: "orin",
+      voiceSupported: false,
+      tls: false,
+      source: "manual",
+      discoveredAt: new Date().toISOString(),
+    }),
+  );
+  Object.assign(globalThis, {
+    WebSocket: FakeSocket,
+    window: win,
+    document: doc,
+    sessionStorage: storage(new Map()),
+    localStorage: storage(local),
+    fetch: async () => {
+      if (!reachable) throw new TypeError("Failed to fetch");
+      return Response.json({
+        device_id: "gw-home",
+        name: "Home",
+        version: "1",
+        conversations: [],
+      });
+    },
+  });
+  ({ GATEWAY_UNREACHABLE_MESSAGE } = await import("./chatErrorCode"));
+  discovery = (await import("./discovery")).getGatewayDiscovery();
+  client = (await import("./client")).getGatewayClient();
+});
+
+afterAll(() => {
+  client.disconnect?.();
+  for (const name of STUBBED) {
+    const original = originals.get(name);
+    if (original) Object.defineProperty(globalThis, name, original);
+    else Reflect.deleteProperty(globalThis, name);
+  }
+});
+
+/** The app starts with its network blocked, so its connect fails */
+const startUnreachable = async () => {
+  reachable = false;
+  doc.visibilityState = "hidden";
+  // A fresh launch: no gateway reached yet (other test files share the client)
+  client.disconnectFromGateway?.();
+  await discovery.startDiscovery();
+  expect(discovery.getState().status).toBe("error");
+  FakeSocket.all = [];
+};
+
+beforeEach(startUnreachable);
+
+/** Send `content`, resolving with the reply or the failure */
+const send = async (conversationId: string, content: string) => {
+  let reply: Message | null = null;
+  let failed: [string, string | undefined] | null = null;
+  const sending = client.sendMessage(
+    conversationId,
+    content,
+    undefined,
+    (message) => {
+      reply = message;
+    },
+    (error, code) => {
+      failed = [error, code];
+    },
+  );
+  return {
+    sending,
+    reply: () => reply as Message | null,
+    failed: () => failed as [string, string | undefined] | null,
+  };
+};
+
+describe("a chat send after the gateway was unreachable at launch", () => {
+  it("reaches the gateway again and gets its reply", async () => {
+    reachable = true;
+    const turn = await send("conv-1", "Hi");
+    await turn.sending;
+    expect(turn.failed()).toBeNull();
+
+    const socket = FakeSocket.all.at(-1);
+    expect(socket?.url).toBe("ws://home.test:18790/ws/chat/conv-1");
+    expect(JSON.parse(socket?.sent.at(-1) ?? "{}")).toMatchObject({
+      type: "chat",
+      content: "Hi",
+    });
+    socket?.receive({ type: "chat_chunk", content: "Hello" });
+    socket?.receive({ type: "chat_complete", message_id: "m1" });
+    expect(turn.reply()?.content).toBe("Hello");
+  });
+});
+
+describe("a chat send while the gateway stays unreachable", () => {
+  it("says the gateway can't be reached, not to sign in again", async () => {
+    const turn = await send("conv-2", "Hi");
+    await turn.sending;
+    expect(turn.failed()).toEqual([
+      GATEWAY_UNREACHABLE_MESSAGE,
+      "gateway_unreachable",
+    ]);
+    expect(turn.failed()?.[0]).not.toContain("sign in");
+  });
+
+  it("never opens a socket to no address", async () => {
+    const turn = await send("conv-3", "Hi");
+    await turn.sending;
+    for (const socket of FakeSocket.all) {
+      expect(socket.url).not.toContain("undefined");
+    }
+  });
+});
+
+describe("a socket to a self-hosted gateway that never opens", () => {
+  it("says the gateway can't be reached, not to sign in again", async () => {
+    // Reached over HTTP, but the chat socket cannot get through
+    reachable = true;
+    await discovery.reconnect();
+    expect(discovery.getState().status).toBe("connected");
+    reachable = false;
+
+    const turn = await send("conv-4", "Hi");
+    await turn.sending;
+    expect(turn.failed()).toEqual([
+      GATEWAY_UNREACHABLE_MESSAGE,
+      "gateway_unreachable",
+    ]);
+  });
+});
+
+describe("returning to the foreground", () => {
+  it("reconnects to the gateway the last connect could not reach", async () => {
+    reachable = true;
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await Bun.sleep(10);
+    expect(discovery.getState().status).toBe("connected");
+  });
+
+  it("does not reconnect after the user disconnected", async () => {
+    reachable = true;
+    client.disconnectFromGateway?.();
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await Bun.sleep(10);
+    expect(discovery.getState().status).toBe("disconnected");
+  });
+});
+
+describe("coming back online", () => {
+  it("reconnects to the gateway", async () => {
+    reachable = true;
+    doc.visibilityState = "visible";
+    win.dispatchEvent(new Event("online"));
+    await Bun.sleep(10);
+    expect(discovery.getState().status).toBe("connected");
+  });
+});
