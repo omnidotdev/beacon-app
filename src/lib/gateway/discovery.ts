@@ -14,6 +14,7 @@ import {
   loadGatewayKey,
   setGatewayKeyAsideForRun,
 } from "./gatewayKey";
+import { isAllowedGatewayUrl, PLAIN_HTTP_REFUSED } from "./localAddress";
 
 export interface DiscoveredGateway {
   // Unique identifier for this gateway
@@ -466,6 +467,11 @@ async function probeGateway(
   url: string,
   known?: DiscoveredGateway,
 ): Promise<DiscoveredGateway> {
+  // The app keeps plain http to the local network (see `localAddress`)
+  if (isNative() && !isAllowedGatewayUrl(url)) {
+    throw new Error(PLAIN_HTTP_REFUSED);
+  }
+
   const probe = (key: string | null) =>
     fetch(getProbeUrl(url), {
       method: "GET",
@@ -625,6 +631,15 @@ async function getLastGateway(): Promise<DiscoveredGateway | null> {
     // Ignore parse errors
   }
   return null;
+}
+
+/** Whether a gateway was connected before, so the app can reopen it */
+export function hasLastGateway(): boolean {
+  try {
+    return localStorage.getItem(LAST_GATEWAY_KEY) !== null;
+  } catch {
+    return false;
+  }
 }
 
 async function setLastGateway(gateway: DiscoveredGateway): Promise<void> {

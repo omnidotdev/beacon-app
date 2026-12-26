@@ -63,6 +63,16 @@
 }
 
 :root {
+  /* System-bar insets. env() is accurate on iOS (viewport-fit=cover) and zero
+     on desktop. On Android the WebView reports only the display cutout, so the
+     patched MainActivity (scripts/patchAndroidMainActivity.ts) sets the exact
+     bar heights inline on <html>, which overrides these defaults */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* On-screen keyboard height, set by the Android shell (edge-to-edge Android
+     does not resize the viewport for it) */
+  --keyboard-inset: 0px;
+
   /* Base colors - Light mode */
   --background: #f8f9fc;
   --background-gradient: linear-gradient(135deg, #f0f2f8 0%, #e8ecf4 100%);
@@ -142,6 +152,22 @@
   /* Glow effects - dark */
   --glow-primary: 0 0 24px rgba(249, 115, 22, 0.3);
   --glow-soft: 0 0 60px rgba(249, 115, 22, 0.08);
+}
+
+/* Keep content clear of the status bar */
+@utility pt-safe {
+  padding-top: var(--safe-top);
+}
+
+/* Keep content clear of the navigation bar */
+@utility pb-safe {
+  padding-bottom: var(--safe-bottom);
+}
+
+/* Keep content clear of the navigation bar, and above the on-screen keyboard
+   while it is open, so the composer and inputs stay in view */
+@utility pb-safe-keyboard {
+  padding-bottom: max(var(--safe-bottom), var(--keyboard-inset));
 }
 
 @layer base {

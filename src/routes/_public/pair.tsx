@@ -4,6 +4,11 @@ import { useState } from "react";
 import { BASE_URL } from "@/lib/config/env.config";
 import { getGatewayClient } from "@/lib/gateway";
 import { gatewayAuthHeaders, loadGatewayKey } from "@/lib/gateway/gatewayKey";
+import {
+  isAllowedGatewayUrl,
+  PLAIN_HTTP_REFUSED,
+} from "@/lib/gateway/localAddress";
+import { isNative } from "@/lib/platform";
 import createMetaTags from "@/lib/util/createMetaTags";
 
 export const Route = createFileRoute("/_public/pair")({
@@ -41,6 +46,10 @@ function PairPage() {
       let url = gatewayUrl.trim();
       if (!url.startsWith("http://") && !url.startsWith("https://")) {
         url = `http://${url}`;
+      }
+      // The app keeps plain http to the local network (see `localAddress`)
+      if (isNative() && !isAllowedGatewayUrl(url)) {
+        throw new Error(PLAIN_HTTP_REFUSED);
       }
 
       // Test connection to gateway, sending its stored key only if the

@@ -15,7 +15,7 @@ import {
   useRouteContext,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useEffect } from "react";
 import { Toaster } from "sonner";
 import CommandPalette from "@/components/CommandPalette";
 import LandscapeGate from "@/components/LandscapeGate";
@@ -25,6 +25,7 @@ import appCss from "@/index.css?url";
 import type { PersonaInfo } from "@/lib/api";
 import app from "@/lib/config/app.config";
 import { isDevEnv } from "@/lib/config/env.config";
+import { syncNativeInsets } from "@/lib/nativeInsets";
 import { isNative } from "@/lib/platform";
 import createMetaTags from "@/lib/util/createMetaTags";
 import { fetchSession } from "@/server/functions/auth";
@@ -121,9 +122,23 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootComponent,
 });
 
+/**
+ * Renew the web sign-in. The native app has no server to ask (it talks to the
+ * user's own gateway), so there it does nothing
+ */
+const refreshSession = () => (isNative() ? undefined : fetchSession());
+
 function RootComponent() {
   // Keep the OAuth access token fresh while the user is idle
-  useSessionRefresh(fetchSession);
+  useSessionRefresh(refreshSession);
+
+  // Keep the Android shell's measured system-bar insets across reloads, so the
+  // layout does not slide under the bars until the shell measures again
+  useEffect(() => {
+    if (!isNative() || !/Android/i.test(navigator.userAgent)) return;
+
+    return syncNativeInsets(document.documentElement);
+  }, []);
 
   const { session } = useRouteContext({ from: "__root__" });
 

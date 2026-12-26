@@ -17,7 +17,6 @@ android {
     compileSdk = 36
     namespace = "dev.omni.beacon"
     defaultConfig {
-        manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "dev.omni.beacon"
         minSdk = 24
         targetSdk = 36
@@ -26,7 +25,6 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false

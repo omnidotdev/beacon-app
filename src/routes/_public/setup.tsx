@@ -18,6 +18,7 @@ import {
   saveGatewayKey,
 } from "@/lib/gateway/gatewayKey";
 import { keyPrompt, skipSetup } from "@/lib/gateway/setupFlow";
+import { isNative } from "@/lib/platform";
 import createMetaTags from "@/lib/util/createMetaTags";
 
 export const Route = createFileRoute("/_public/setup")({
@@ -38,6 +39,7 @@ const KEY_REFUSED_MESSAGE =
   "The gateway didn't accept that API key. Check it and try again.";
 
 function SetupPage() {
+  const native = isNative();
   const navigate = useNavigate();
   const [step, setStep] = useState<SetupStep>("gateway");
   const [gateways, setGateways] = useState<DiscoveredGateway[]>([]);
@@ -328,26 +330,31 @@ function SetupPage() {
             </div>
           )}
 
-          {/* Divider */}
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-border" />
-            </div>
-            <div className="relative flex justify-center">
-              <span className="bg-background px-3 text-sm text-muted-foreground">
-                or
-              </span>
-            </div>
-          </div>
+          {/* Omni sign-in is a web app feature: the native app has no server */}
+          {!native && (
+            <>
+              {/* Divider */}
+              <div className="relative my-6">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-border" />
+                </div>
+                <div className="relative flex justify-center">
+                  <span className="bg-background px-3 text-sm text-muted-foreground">
+                    or
+                  </span>
+                </div>
+              </div>
 
-          {/* Cloud Login */}
-          <button
-            type="button"
-            onClick={() => signIn()}
-            className="mb-3 block w-full rounded-xl border border-primary/50 px-4 py-3 text-center font-medium text-primary transition-colors hover:border-primary hover:bg-primary/10"
-          >
-            Sign in with Omni (Cloud)
-          </button>
+              {/* Cloud Login */}
+              <button
+                type="button"
+                onClick={() => signIn()}
+                className="mb-3 block w-full rounded-xl border border-primary/50 px-4 py-3 text-center font-medium text-primary transition-colors hover:border-primary hover:bg-primary/10"
+              >
+                Sign in with Omni (Cloud)
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -472,30 +479,35 @@ function SetupPage() {
           </button>
         )}
 
-        {/* Divider */}
-        <div className="relative my-6">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-border" />
-          </div>
-          <div className="relative flex justify-center">
-            <span className="bg-background px-3 text-sm text-muted-foreground">
-              or
-            </span>
-          </div>
-        </div>
+        {/* Omni sign-in is a web app feature: the native app has no server */}
+        {!native && (
+          <>
+            {/* Divider */}
+            <div className="relative my-6">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-border" />
+              </div>
+              <div className="relative flex justify-center">
+                <span className="bg-background px-3 text-sm text-muted-foreground">
+                  or
+                </span>
+              </div>
+            </div>
 
-        {/* Cloud Login */}
-        <button
-          type="button"
-          onClick={() => signIn()}
-          className="block w-full rounded-xl border border-primary/50 px-4 py-3 text-center font-medium text-primary transition-colors hover:border-primary hover:bg-primary/10"
-        >
-          Sign in with Omni (Cloud)
-        </button>
+            {/* Cloud Login */}
+            <button
+              type="button"
+              onClick={() => signIn()}
+              className="block w-full rounded-xl border border-primary/50 px-4 py-3 text-center font-medium text-primary transition-colors hover:border-primary hover:bg-primary/10"
+            >
+              Sign in with Omni (Cloud)
+            </button>
 
-        <p className="mt-4 text-center text-xs text-muted-foreground/60">
-          Cloud features require an Omni account
-        </p>
+            <p className="mt-4 text-center text-xs text-muted-foreground/60">
+              Cloud features require an Omni account
+            </p>
+          </>
+        )}
 
         <button
           type="button"

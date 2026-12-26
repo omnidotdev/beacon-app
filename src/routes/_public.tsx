@@ -17,6 +17,7 @@ import { BeaconLogo } from "@/components/Sidebar";
 import signIn from "@/lib/auth/signIn";
 import signOut from "@/lib/auth/signOut";
 import app from "@/lib/config/app.config";
+import { isNative } from "@/lib/platform";
 
 export const Route = createFileRoute("/_public")({
   component: PublicLayout,
@@ -28,6 +29,8 @@ function PublicLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isAuthenticated = !!session?.user?.identityProviderId;
+  // The native app connects to the user's own gateway, with no web sign-in
+  const native = isNative();
 
   const handleSignIn = async () => {
     try {
@@ -39,7 +42,7 @@ function PublicLayout() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col">
+    <div className="pb-safe-keyboard relative flex min-h-screen flex-col">
       {/* Ambient glow: a single soft orb behind the hero that fades to clean
           dark below (mask), so the long page reads as one cohesive background
           rather than scattered orbs clashing with the dark sections. Absolute
@@ -61,7 +64,7 @@ function PublicLayout() {
       </div>
 
       {/* Banner + header */}
-      <div className="sticky top-0 z-50">
+      <div className="pt-safe sticky top-0 z-50 bg-background">
         {/* Both bars are opaque: page content scrolls beneath them, and a
             translucent fill let card titles and icons show through */}
         <div
@@ -120,7 +123,7 @@ function PublicLayout() {
                 GitHub
               </a>
 
-              {isAuthenticated ? (
+              {native ? null : isAuthenticated ? (
                 <button
                   type="button"
                   onClick={signOut}
@@ -180,7 +183,7 @@ function PublicLayout() {
                   GitHub
                 </a>
                 <div className="pt-2">
-                  {isAuthenticated ? (
+                  {native ? null : isAuthenticated ? (
                     <button
                       type="button"
                       onClick={signOut}

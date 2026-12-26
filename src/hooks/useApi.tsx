@@ -7,6 +7,7 @@ import {
 } from "react";
 import { type ApiClient, createApiClient, getExtendedClient } from "@/lib/api";
 import { readJwtClaims } from "@/lib/auth/jwtClaims";
+import { isNative } from "@/lib/platform";
 import { fetchSession } from "@/server/functions/auth";
 
 const ApiContext = createContext<ApiClient | null>(null);
@@ -30,6 +31,9 @@ function getTokenExpMs(token: string): number | null {
 
 /** Fetch a fresh access token from the server session */
 async function refreshToken(): Promise<string | null> {
+  // The native app has no web sign-in to renew
+  if (isNative()) return null;
+
   try {
     const { session } = await fetchSession();
     return session?.accessToken ?? null;
