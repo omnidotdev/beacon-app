@@ -538,7 +538,7 @@ function Avatar({ name, avatar, size = "md", personaId }: AvatarProps) {
   if (personaId === NO_PERSONA_ID) {
     return (
       <div
-        className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-gradient-to-br from-primary/30 to-primary/10 text-primary`}
+        className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary`}
       >
         <BeaconLogo className={avatarIconSizes[size]} />
       </div>
@@ -554,7 +554,7 @@ function Avatar({ name, avatar, size = "md", personaId }: AvatarProps) {
 
   return (
     <div
-      className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-gradient-to-br from-brand-accent/30 to-brand-accent/10 font-semibold text-brand-accent`}
+      className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-background bg-gradient-to-br from-brand-accent/30 to-brand-accent/10 font-semibold text-brand-accent`}
     >
       {initials}
     </div>
