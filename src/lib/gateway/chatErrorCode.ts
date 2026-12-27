@@ -32,6 +32,14 @@ const getChatErrorKind = (code: string | undefined): ChatErrorKind => {
   return "other";
 };
 
+/**
+ * Plain copy for a chat send that could not reach a self-hosted gateway. Such
+ * a gateway takes no sign-in, so "sign in again" would send the person the
+ * wrong way
+ */
+export const GATEWAY_UNREACHABLE_MESSAGE =
+  "Can't reach your Beacon gateway. Make sure it's running, then try again.";
+
 /** Plain copy for a reply that came back with nothing in it */
 export const EMPTY_REPLY_MESSAGE =
   "Beacon couldn't finish that reply. Please try again.";

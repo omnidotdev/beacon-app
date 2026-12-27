@@ -8,10 +8,17 @@ import {
 import { LogIn } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChatView } from "@/components";
-import { useApi, useChat, usePersona, useProviders } from "@/hooks";
-import type { SystemStatus } from "@/lib/api";
+import PersonaSwitcher from "@/components/personas/PersonaSwitcher";
+import {
+  useApi,
+  useChat,
+  usePersona,
+  useProviders,
+  useSystemStatus,
+} from "@/hooks";
 import { isCloudDeployment } from "@/lib/api";
 import signIn from "@/lib/auth/signIn";
+import { modelLoadedFrom } from "@/lib/chat/modelStatus";
 import * as localDb from "@/lib/db/conversations";
 import { isNative } from "@/lib/platform";
 import createMetaTags from "@/lib/util/createMetaTags";
@@ -45,7 +52,7 @@ function ChatPage() {
   const conversationId = search.c ?? null;
 
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<SystemStatus | null>(null);
+  const { data: status } = useSystemStatus();
   const { data: providers } = useProviders();
 
   // Check if any provider is configured (env-level or BYOK)
@@ -53,19 +60,8 @@ function ChatPage() {
     (p) => p.status === "configured",
   );
 
-  // Fetch system status on mount
-  useEffect(() => {
-    api
-      .getStatus()
-      .then(setStatus)
-      .catch(() =>
-        setStatus({
-          version: "unknown",
-          persona_id: "unknown",
-          voice_available: false,
-        }),
-      );
-  }, [api]);
+  // Unknown until the gateway answers; a failed fetch stays unknown
+  const modelLoaded = modelLoadedFrom({ status, hasConfiguredProvider });
 
   const handleConversationCreated = useCallback(
     (id: string) => {
@@ -138,15 +134,16 @@ function ChatPage() {
     async (content: string, attachments?: ComposerAttachment[]) => {
       setError(null);
 
-      // Check if a provider is configured before sending
-      if (!status?.model && !hasConfiguredProvider) {
-        setError("Connect an AI provider in Settings to start chatting");
+      // Stop only when the gateway said it has no model; when that is
+      // unknown, the gateway answers the send itself
+      if (modelLoaded === false) {
+        setError("Add an AI model in Settings to start chatting");
         return { ok: false };
       }
 
       return sendMessage(content, attachments);
     },
-    [sendMessage, status, hasConfiguredProvider],
+    [sendMessage, modelLoaded],
   );
 
   // Handle voice start from chat input
@@ -191,6 +188,10 @@ function ChatPage() {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
+      {/* On phones the switcher sits in the app header instead */}
+      <div className="hidden h-14 shrink-0 items-center border-b border-border/50 px-4 md:flex">
+        <PersonaSwitcher />
+      </div>
       <ChatView
         key={conversationId ?? "new"}
         messages={messages}
@@ -207,9 +208,7 @@ function ChatPage() {
         persona={persona ?? undefined}
         personaLoading={personaLoading}
         user={session?.user}
-        modelLoaded={
-          status ? !!status.model || !!hasConfiguredProvider : undefined
-        }
+        modelLoaded={modelLoaded}
       />
     </div>
   );

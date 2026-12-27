@@ -31,6 +31,7 @@ import type {
 } from "../api/types";
 import { readJwtClaims } from "../auth/jwtClaims";
 import { isNative } from "../platform";
+import { GATEWAY_UNREACHABLE_MESSAGE } from "./chatErrorCode";
 import {
   type ConnectionState,
   type DiscoveredGateway,
@@ -106,6 +107,8 @@ function createGatewayClient(
   let ws: WebSocket | null = null;
   let reconnectAttempts = 0;
   let wsAuthenticated = false;
+  // The current chat socket opened, so the gateway was reached
+  let socketReached = false;
   // The gateway key the open chat socket sent, if any, so only a refusal of
   // a key that was actually sent forgets it
   let socketKey: string | null = null;
@@ -194,6 +197,17 @@ function createGatewayClient(
   // Auto-start discovery when client is created
   discovery.startDiscovery();
 
+  /**
+   * Whether a gateway is there to talk to, trying again when the last connect
+   * failed (e.g. the app started in the background, where Android blocks
+   * its network), so a send or request never goes to no gateway at all
+   */
+  async function ensureGateway(): Promise<boolean> {
+    if (isCloudDeployment() || gateway) return true;
+    await discovery.reconnect();
+    return gateway !== null;
+  }
+
   function getBaseUrl(): string {
     // On cloud deployment, call the gateway directly
     if (isCloudDeployment()) {
@@ -252,6 +266,11 @@ function createGatewayClient(
     ) {
       return [refusedSession.message, refusedSession.code];
     }
+    // A self-hosted gateway that never answered, or one this app has no
+    // sign-in for, needs reaching, not a new sign-in
+    if (!isCloudDeployment() && (!socketReached || !accessToken)) {
+      return [GATEWAY_UNREACHABLE_MESSAGE, "gateway_unreachable"];
+    }
     return ["Authentication failed. Please sign in again."];
   }
 
@@ -286,6 +305,9 @@ function createGatewayClient(
     options: RequestInit = {},
   ): Promise<T> {
     const id = await ensureIdentity();
+    if (!(await ensureGateway())) {
+      throw new Error(GATEWAY_UNREACHABLE_MESSAGE);
+    }
     const url = `${getBaseUrl()}${path}`;
 
     const headers = new Headers(options.headers);
@@ -344,6 +366,9 @@ function createGatewayClient(
     // The gateway takes only its key, which it refused: wait for a new one
     if (awaitingNewKey()) return;
 
+    // No gateway reached yet: there is no address to open a socket to
+    if (!isCloudDeployment() && !gateway) return;
+
     // A fresh attempt may succeed now (a conversation may have been deleted)
     refusedSession = null;
 
@@ -374,9 +399,11 @@ function createGatewayClient(
 
     ws = new WebSocket(wsUrl);
     const socket = ws;
+    socketReached = false;
 
     ws.onopen = () => {
       console.log("[gateway] WebSocket connected");
+      socketReached = true;
       // The access token (or a keyed gateway's key) goes in the first
       // frame, never in the URL (URLs land in proxy and server logs). Sent
       // even without a token, so the gateway does not wait for one
@@ -413,7 +440,11 @@ function createGatewayClient(
 
       // Notify any in-flight message that the connection was lost
       failPendingCallbacks(
-        wasAuthenticated ? "Connection lost" : "Authentication failed",
+        wasAuthenticated
+          ? "Connection lost"
+          : socketReached || isCloudDeployment()
+            ? "Authentication failed"
+            : GATEWAY_UNREACHABLE_MESSAGE,
       );
 
       // Attempt reconnection with a fresh token, unless the gateway refused
@@ -720,6 +751,8 @@ function createGatewayClient(
         if (awaitingNewKey()) return false;
         await ensureFreshToken();
         connectWebSocket(sid);
+        // No socket to wait on (no gateway reached)
+        if (!ws) return false;
         let ok = await waitForAuth();
 
         // Auth failed: refresh token and retry once, unless the gateway
@@ -732,6 +765,12 @@ function createGatewayClient(
           }
         }
         return ok;
+      }
+
+      // The gateway could not be reached, even after trying again
+      if (!(await ensureGateway())) {
+        onError?.(GATEWAY_UNREACHABLE_MESSAGE, "gateway_unreachable");
+        return;
       }
 
       // Ensure WebSocket is connected to the right session

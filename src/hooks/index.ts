@@ -30,4 +30,5 @@ export {
   useToggleSkill,
   useUninstallSkill,
 } from "./useSkills";
+export { useSystemStatus } from "./useSystemStatus";
 export { useTheme } from "./useTheme";

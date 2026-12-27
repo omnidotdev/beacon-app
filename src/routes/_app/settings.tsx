@@ -17,8 +17,8 @@ import {
 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import BeaconLogo from "@/components/BeaconLogo";
 import DefaultModelSetting from "@/components/DefaultModelSetting";
-import { BeaconLogo } from "@/components/Sidebar";
 import SubscriptionSettings from "@/components/SubscriptionSettings";
 import {
   useApi,

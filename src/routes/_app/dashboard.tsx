@@ -8,9 +8,7 @@ import {
   VenetianMask,
   Zap,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useApi, useConversations } from "@/hooks";
-import type { SystemStatus } from "@/lib/api";
+import { useConversations, useSystemStatus } from "@/hooks";
 import createMetaTags from "@/lib/util/createMetaTags";
 
 export const Route = createFileRoute("/_app/dashboard")({
@@ -19,16 +17,8 @@ export const Route = createFileRoute("/_app/dashboard")({
 });
 
 function DashboardHome() {
-  const api = useApi();
-  const [status, setStatus] = useState<SystemStatus | null>(null);
+  const { data: status } = useSystemStatus();
   const { data: conversations } = useConversations();
-
-  useEffect(() => {
-    api
-      .getStatus()
-      .then(setStatus)
-      .catch(() => {});
-  }, [api]);
 
   // A placeholder until the saved conversations have loaded, never a 0
   const sessionCount = conversations ? String(conversations.length) : "...";

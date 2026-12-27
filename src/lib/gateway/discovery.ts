@@ -79,6 +79,11 @@ class GatewayDiscovery {
   private keyPromptDismissed: { url: string | null } | null = null;
   private discoveredGateways: Map<string, DiscoveredGateway> = new Map();
   private mdnsBrowser: MdnsBrowser | null = null;
+  // The user disconnected on purpose, so nothing reconnects on its own
+  private userDisconnected = false;
+  // A reconnect in flight, shared by everything that asks for one
+  private reconnecting: Promise<void> | null = null;
+  private reconnectTriggersWired = false;
 
   /**
    * Get current connection state
@@ -171,6 +176,8 @@ class GatewayDiscovery {
       return;
     }
 
+    this.wireReconnectTriggers();
+
     // Load saved gateways first
     const saved = await loadSavedGateways();
     for (const gateway of saved) {
@@ -194,6 +201,78 @@ class GatewayDiscovery {
       // Try localhost as fallback for development
       await this.tryLocalhostFallback();
     }
+  }
+
+  /**
+   * Reach the gateway again after a connect failed, e.g. because the app
+   * started in the background, where Android blocks its network, or the
+   * gateway was briefly down. Tries the gateway last reached (else the local
+   * fallback) and resolves once that settles. Does nothing while connected,
+   * while a connect is already under way (it waits for that instead), after
+   * the user disconnected, or while a gateway waits for its key
+   */
+  async reconnect(): Promise<void> {
+    if (isCloudDeployment()) return;
+    if (this.reconnecting) return this.reconnecting;
+
+    const state = this.connectionState;
+    if (state.status === "connecting" || state.status === "discovering") {
+      return this.settled();
+    }
+    // The gateway the failed connect was trying, if it got that far
+    const failedUrl = state.status === "error" ? state.gateway?.url : undefined;
+    if (state.status === "connected" || asksForKey(state)) return;
+    if (state.status === "disconnected" && this.userDisconnected) return;
+
+    this.reconnecting = (async () => {
+      const target = failedUrl ?? (await getLastGateway())?.url;
+      if (target) {
+        await this.connectTo(target);
+      } else {
+        await this.tryLocalhostFallback();
+      }
+    })().finally(() => {
+      this.reconnecting = null;
+    });
+    return this.reconnecting;
+  }
+
+  /** Resolve once no connect is under way, or after `timeoutMs` */
+  private settled(timeoutMs = 10_000): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.listeners.delete(listener);
+        resolve();
+      };
+      const listener = (state: ConnectionState) => {
+        if (state.status !== "connecting" && state.status !== "discovering") {
+          done();
+        }
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.listeners.add(listener);
+    });
+  }
+
+  /**
+   * Try again when the app returns to the foreground or the device comes
+   * back online. Android blocks a backgrounded app's network, so a connect
+   * made then fails, and nothing else would retry it
+   */
+  private wireReconnectTriggers(): void {
+    if (this.reconnectTriggersWired) return;
+    if (typeof window === "undefined" || !window.addEventListener) return;
+    this.reconnectTriggersWired = true;
+
+    const retry = () => {
+      if (document.visibilityState !== "visible") return;
+      this.reconnect().catch((error) => {
+        console.warn("[discovery] Reconnect failed:", error);
+      });
+    };
+    document.addEventListener("visibilitychange", retry);
+    window.addEventListener("online", retry);
   }
 
   /**
@@ -246,6 +325,7 @@ class GatewayDiscovery {
    * Connect to a specific gateway by URL
    */
   async connectTo(url: string): Promise<void> {
+    this.userDisconnected = false;
     // Normalize URL
     const normalizedUrl = normalizeGatewayUrl(url);
     // A keyed gateway answers only with its key, so load it first
@@ -294,6 +374,7 @@ class GatewayDiscovery {
    * Disconnect from current gateway
    */
   disconnect(): void {
+    this.userDisconnected = true;
     this.setState({ status: "disconnected" });
   }
 

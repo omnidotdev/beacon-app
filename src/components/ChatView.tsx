@@ -23,15 +23,16 @@ import { upgradePlanUrl } from "@/lib/billing/hubLinks";
 import { personalWorkspace } from "@/lib/billing/personalWorkspace";
 import { NOTHING_CHARGED_ON_REFUSAL } from "@/lib/chat/attachmentRefusal";
 import { examplePromptsFor } from "@/lib/chat/examplePrompts";
+import { composerPlaceholder } from "@/lib/chat/modelStatus";
 import { toThreadMessages } from "@/lib/chat/threadMessages";
 import { ACCOUNT_URL, BASE_URL } from "@/lib/config/env.config";
 import type { BillingNoticeKind } from "@/lib/gateway/chatErrorCode";
 import { NO_PERSONA_ID } from "@/lib/persona";
 import { isNative } from "@/lib/platform";
 import buyCreditsUrl from "@/lib/util/buyCreditsUrl";
+import BeaconLogo from "./BeaconLogo";
 import DictationButton, { type DictationIssue } from "./DictationButton";
 import Markdown from "./Markdown";
-import { BeaconLogo } from "./Sidebar";
 
 interface UserInfo {
   name?: string | null;
@@ -108,11 +109,7 @@ function ChatView({
     }
   };
 
-  const placeholder = !isConnected
-    ? "Connecting..."
-    : modelLoaded === false
-      ? "Connect an AI provider in Settings to start chatting"
-      : "Message...";
+  const placeholder = composerPlaceholder({ isConnected, modelLoaded });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -227,7 +224,8 @@ function EmptyState({
             personaId={persona?.id}
           />
         )}
-        <div className="relative z-10 rounded-full ring-2 ring-primary/20">
+        {/* Opaque base: it overlaps the persona avatar, which must not show through */}
+        <div className="relative z-10 rounded-full bg-background ring-2 ring-primary/20">
           {user?.image ? (
             <img
               src={user.image}

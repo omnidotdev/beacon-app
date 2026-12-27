@@ -1,6 +1,6 @@
 import { NotFoundPage } from "@omnidotdev/thornberry/not-found";
 
-import { BeaconLogo } from "@/components/Sidebar";
+import BeaconLogo from "@/components/BeaconLogo";
 import app from "@/lib/config/app.config";
 
 /**
