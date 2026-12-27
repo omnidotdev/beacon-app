@@ -76,7 +76,9 @@ bun tauri android build --apk
 
 The desktop and mobile apps ship a static single-page build with no server: `bun run build:spa` (`vite.config.tauri.ts`, TanStack Start in SPA mode) writes `dist/client`, which Tauri bundles. `bun tauri dev` / `bun android:dev` serve the same build with `bun run dev:spa`. The web build (`vite.config.ts`, with server rendering) is only for the hosted web app.
 
-The native app runs in local gateway mode: it opens Setup to connect or pair your own Beacon gateway (found on the local network, entered by address, or scanned from a pairing code), then reopens it on later launches. Omni sign-in, plan prices and file attachments come from the web app's server, so they are off in the native app.
+The native app runs in local gateway mode: it opens Setup to connect or pair your own Beacon gateway (found on the local network, entered by address, or scanned from a pairing code), then reopens it on later launches. Omni sign-in and plan prices come from the web app's server, so they are off in the native app. Attachments work everywhere: the native app prepares them on the device (`src/lib/chat/prepareLocalAttachments.ts`) with the same limits as the web app.
+
+A reply does not depend on the connection that asked for it. The gateway finishes it either way, and the app asks for it again when it reconnects, returns to the screen, or reopens the conversation, on web, desktop and mobile alike.
 
 A gateway on your network is usually plain `http://`. Android allows cleartext traffic (`src-tauri/gen/android/app/src/main/res/xml/network_security_config.xml`), and the app itself sends plain http only to local addresses: loopback, private and link-local IPs, single-label names, and local domains such as `.local`. Any other gateway needs an `https://` address.
 

@@ -14,6 +14,15 @@ export interface LocalConversation {
   personaId: string;
   createdAt: number;
   updatedAt: number;
+  /** The reply this conversation is still waiting for, even across restarts */
+  pendingTurn?: PendingTurn;
+}
+
+/** A sent message whose reply has not arrived */
+export interface PendingTurn {
+  turnId: string;
+  /** The message being answered */
+  messageId: string;
 }
 
 export interface LocalMessage {

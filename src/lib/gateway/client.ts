@@ -20,6 +20,7 @@ import type {
   ProvidersResponse,
   ProviderType,
   PushedMessageListener,
+  ReplyHandlers,
   SearchPersonasParams,
   SearchSkillsParams,
   Skill,
@@ -31,7 +32,10 @@ import type {
 } from "../api/types";
 import { readJwtClaims } from "../auth/jwtClaims";
 import { isNative } from "../platform";
-import { GATEWAY_UNREACHABLE_MESSAGE } from "./chatErrorCode";
+import {
+  CONNECTION_LOST_MESSAGE,
+  GATEWAY_UNREACHABLE_MESSAGE,
+} from "./chatErrorCode";
 import {
   type ConnectionState,
   type DiscoveredGateway,
@@ -41,9 +45,24 @@ import { cachedGatewayKey, GatewayKeyRequiredError } from "./gatewayKey";
 import { type DeviceIdentity, loadOrCreateIdentity } from "./identity";
 import { NodeRegistrationService } from "./node";
 
+/** How long a reply cut off by a lost connection is tried for before failing */
+const RESUME_WINDOW_MS = 60_000;
+
+/** Longest pause between two tries at picking a reply up again */
+const RESUME_MAX_DELAY_MS = 5_000;
+
+/**
+ * Time away after which an open socket is no longer trusted. A phone cuts a
+ * backgrounded app's connection without telling it
+ */
+const STALE_AFTER_MS = 5_000;
+
+const isHidden = () =>
+  typeof document !== "undefined" && document.visibilityState === "hidden";
+
 // WebSocket message types (matching gateway)
 interface WsIncoming {
-  type: "chat" | "ping" | "auth";
+  type: "chat" | "resume" | "ping" | "auth";
   token?: string | null;
   content?: string;
   persona_id?: string;
@@ -51,6 +70,8 @@ interface WsIncoming {
   images?: { media_type: string; data: string; name?: string }[];
   documents?: OutgoingAttachments["documents"];
   attachment_receipt?: string;
+  /** Names the reply, so it can be picked up after a lost connection */
+  turn_id?: string;
 }
 
 interface WsOutgoing {
@@ -85,6 +106,14 @@ interface GatewayClientConfig {
   // WebSocket reconnection settings
   reconnectDelay?: number;
   maxReconnectAttempts?: number;
+}
+
+/** A reply being waited for */
+interface PendingReply extends ReplyHandlers {
+  conversationId: string;
+  turnId: string;
+  /** What asks a new connection for this reply */
+  request: WsIncoming;
 }
 
 /**
@@ -129,22 +158,10 @@ function createGatewayClient(
     code: string;
   } | null = null;
   let nodeService: NodeRegistrationService | null = null;
-  const messageCallbacks: Map<
-    string,
-    {
-      onToken?: (token: string) => void;
-      onComplete?: (message: Message) => void;
-      onError?: (error: string, code?: string) => void;
-      onToolStart?: (toolId: string, name: string) => void;
-      onToolResult?: (
-        toolId: string,
-        name: string,
-        invocation: string,
-        output: string,
-        isError: boolean,
-      ) => void;
-    }
-  > = new Map();
+  // Replies being waited for. Each outlives its socket: the gateway keeps
+  // working on it, and it is asked for again on the next one
+  const messageCallbacks = new Map<string, PendingReply>();
+  let resumingReplies: Promise<void> | null = null;
 
   // Node registration for native platforms only
   function startNodeRegistration(gatewayUrl: string): void {
@@ -179,6 +196,7 @@ function createGatewayClient(
       gateway = state.gateway;
       keyRefusedBy.delete(state.gateway.url);
       startNodeRegistration(state.gateway.url);
+      void resumeReplies();
     } else if (state.status === "disconnected") {
       gateway = null;
       disconnectWebSocket();
@@ -372,9 +390,13 @@ function createGatewayClient(
     // A fresh attempt may succeed now (a conversation may have been deleted)
     refusedSession = null;
 
-    // Different session — close the old connection first
+    // Another conversation's reply goes on without this app watching
+    detachReplies((reply) => reply.conversationId !== sid);
+    wsAuthenticated = false;
+
+    // Close the old connection first
     if (ws) {
-      failPendingCallbacks("Session changed");
+      settleAuth(false);
       // Remove handlers so the old onclose doesn't null our new ws
       ws.onopen = null;
       ws.onmessage = null;
@@ -434,18 +456,15 @@ function createGatewayClient(
 
     ws.onclose = () => {
       console.log("[gateway] WebSocket disconnected");
-      const wasAuthenticated = wsAuthenticated;
       ws = null;
       wsAuthenticated = false;
+      settleAuth(false);
 
-      // Notify any in-flight message that the connection was lost
-      failPendingCallbacks(
-        wasAuthenticated
-          ? "Connection lost"
-          : socketReached || isCloudDeployment()
-            ? "Authentication failed"
-            : GATEWAY_UNREACHABLE_MESSAGE,
-      );
+      // A reply still being written is picked up again, not given up on
+      if (messageCallbacks.size) {
+        void resumeReplies();
+        return;
+      }
 
       // Attempt reconnection with a fresh token, unless the gateway refused
       // this conversation outright
@@ -460,8 +479,9 @@ function createGatewayClient(
         setTimeout(async () => {
           // A keyed gateway takes its key, so no sign-in token is needed
           const fresh = gatewayKey() ?? (await refreshAccessToken());
-          // Don't reconnect if we couldn't get a valid token
-          if (!fresh) {
+          // The cloud gateway takes no socket without a valid token; a
+          // self-hosted one without a key needs neither
+          if (!fresh && isCloudDeployment()) {
             console.warn(
               "[gateway] No valid token after refresh, stopping reconnect",
             );
@@ -473,25 +493,220 @@ function createGatewayClient(
     };
   }
 
-  function failPendingCallbacks(reason: string): void {
-    for (const resolve of authWaiters) resolve(false);
+  /** Tell code waiting on the auth handshake how it went */
+  function settleAuth(ok: boolean): void {
+    const waiters = authWaiters;
     authWaiters = [];
-    for (const cb of messageCallbacks.values()) {
-      cb.onError?.(reason);
-    }
+    for (const resolve of waiters) resolve(ok);
+  }
+
+  function failPendingCallbacks(reason: string, code?: string): void {
+    settleAuth(false);
+    const replies = [...messageCallbacks.values()];
     messageCallbacks.clear();
     // A reply cut off here is over, so none of it carries into the next one
     streamingContent = "";
+    for (const reply of replies) reply.onError?.(reason, code);
+  }
+
+  /**
+   * Stop watching the replies that match, leaving them to finish on the
+   * gateway, where `resumeReply` finds them
+   */
+  function detachReplies(matches: (reply: PendingReply) => boolean): void {
+    for (const [id, reply] of [...messageCallbacks]) {
+      if (!matches(reply)) continue;
+      messageCallbacks.delete(id);
+      streamingContent = "";
+      reply.onDetach?.();
+    }
+  }
+
+  function closeSocket(): void {
+    if (!ws) return;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+    ws.close();
+    ws = null;
+    wsAuthenticated = false;
   }
 
   function disconnectWebSocket(): void {
-    failPendingCallbacks("Disconnected from gateway");
+    settleAuth(false);
+    detachReplies(() => true);
     if (ws) {
       ws.close();
       ws = null;
     }
     sessionId = null;
     wsAuthenticated = false;
+  }
+
+  /** Wait for the gateway auth handshake ("connected" or "error") */
+  function waitForAuth(): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => resolve(false), 10_000);
+      authWaiters.push((ok) => {
+        clearTimeout(timeout);
+        resolve(ok);
+      });
+    });
+  }
+
+  /** Refresh token if missing or expired */
+  async function ensureFreshToken(): Promise<void> {
+    if (!tokenRefresher) return;
+    let needsRefresh = !accessToken;
+    if (!needsRefresh && accessToken) {
+      const exp = readJwtClaims(accessToken)?.exp;
+      needsRefresh = typeof exp !== "number" || exp * 1000 < Date.now();
+    }
+    if (needsRefresh) {
+      await refreshAccessToken();
+    }
+  }
+
+  /** Connect and wait for auth, retrying once with a fresh token on failure */
+  async function connectWithAuth(sid: string): Promise<boolean> {
+    if (awaitingNewKey()) return false;
+    await ensureFreshToken();
+    connectWebSocket(sid);
+    // No socket to wait on (no gateway reached)
+    if (!ws) return false;
+    if (wsAuthenticated) return true;
+    let ok = await waitForAuth();
+
+    // Auth failed: refresh token and retry once, unless the gateway
+    // refused its key (it takes no sign-in token)
+    if (!ok && tokenRefresher && !awaitingNewKey()) {
+      const fresh = await refreshAccessToken();
+      if (fresh) {
+        connectWebSocket(sid);
+        if (!ws) return false;
+        ok = await waitForAuth();
+      }
+    }
+    return ok;
+  }
+
+  /**
+   * Ask for every reply still being waited for again, on a new connection.
+   * Waits for the app to be on screen, since a phone gives a hidden one no
+   * network, and gives up after a minute of trying
+   */
+  function resumeReplies(): Promise<void> {
+    if (!messageCallbacks.size) return Promise.resolve();
+    resumingReplies ??= (async () => {
+      const deadline = Date.now() + RESUME_WINDOW_MS;
+      for (let attempt = 1; !isHidden(); attempt++) {
+        const [waiting] = messageCallbacks.values();
+        if (!waiting) return;
+        const { conversationId } = waiting;
+
+        if (
+          (await ensureGateway()) &&
+          (await connectWithAuth(conversationId)) &&
+          ws?.readyState === WebSocket.OPEN
+        ) {
+          streamingContent = "";
+          for (const reply of messageCallbacks.values()) {
+            reply.onRestart?.();
+            sendWsMessage(reply.request);
+          }
+          return;
+        }
+
+        if (awaitingNewKey() || refusedSession?.sessionId === conversationId) {
+          failPendingCallbacks(...authFailure(conversationId));
+          return;
+        }
+        if (Date.now() >= deadline) {
+          failPendingCallbacks(
+            isCloudDeployment()
+              ? CONNECTION_LOST_MESSAGE
+              : GATEWAY_UNREACHABLE_MESSAGE,
+            "gateway_unreachable",
+          );
+          return;
+        }
+        await new Promise((resolve) =>
+          setTimeout(
+            resolve,
+            Math.min(reconnectDelay * attempt, RESUME_MAX_DELAY_MS),
+          ),
+        );
+      }
+    })().finally(() => {
+      resumingReplies = null;
+    });
+    return resumingReplies;
+  }
+
+  /** Pick replies up again when the app is back on screen or online */
+  function watchForReturn(): void {
+    if (typeof window === "undefined" || !window.addEventListener) return;
+    let hiddenAt: number | null = null;
+
+    document.addEventListener("visibilitychange", () => {
+      if (isHidden()) {
+        hiddenAt ??= Date.now();
+        return;
+      }
+      const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+      hiddenAt = null;
+      reconnectAttempts = 0;
+      if (away >= STALE_AFTER_MS && !resumingReplies) {
+        const reopen = sessionId;
+        closeSocket();
+        if (!messageCallbacks.size && reopen) connectWebSocket(reopen);
+      }
+      if (!wsAuthenticated) void resumeReplies();
+    });
+    window.addEventListener("online", () => {
+      if (!wsAuthenticated) void resumeReplies();
+    });
+  }
+  watchForReturn();
+
+  /** Get a socket ready for a conversation, or the reason there is none */
+  async function readySocket(
+    conversationId: string,
+  ): Promise<[string, string?] | null> {
+    // The gateway could not be reached, even after trying again
+    if (!(await ensureGateway())) {
+      return [GATEWAY_UNREACHABLE_MESSAGE, "gateway_unreachable"];
+    }
+
+    // Ensure WebSocket is connected to the right session
+    if (sessionId !== conversationId || ws?.readyState !== WebSocket.OPEN) {
+      const authOk = await connectWithAuth(conversationId);
+      if (!authOk || ws?.readyState !== WebSocket.OPEN) {
+        return authFailure(conversationId);
+      }
+    }
+
+    // WS is open but gateway hasn't confirmed auth yet (e.g. pre-connect
+    // or auto-reconnect raced ahead of the auth handshake)
+    if (!wsAuthenticated) {
+      let authOk = await waitForAuth();
+
+      // Auth rejected on the existing connection: reconnect with fresh token
+      if (!authOk) {
+        authOk = await connectWithAuth(conversationId);
+      }
+
+      if (!authOk || ws?.readyState !== WebSocket.OPEN) {
+        return authFailure(conversationId);
+      }
+    }
+
+    // The gateway already refused this conversation on connect
+    if (refusedSession?.sessionId === conversationId) {
+      return [refusedSession.message, refusedSession.code];
+    }
+    return null;
   }
 
   function handleWsMessage(msg: WsOutgoing): void {
@@ -721,98 +936,14 @@ function createGatewayClient(
         isError: boolean,
       ) => void,
       attachments?: OutgoingAttachments,
+      turnId: string = crypto.randomUUID(),
+      lifecycle?: Pick<ReplyHandlers, "onDetach" | "onRestart">,
     ): Promise<void> {
-      /** Wait for the gateway auth handshake ("connected" or "error") */
-      function waitForAuth(): Promise<boolean> {
-        return new Promise<boolean>((resolve) => {
-          const timeout = setTimeout(() => resolve(false), 10_000);
-          authWaiters.push((ok) => {
-            clearTimeout(timeout);
-            resolve(ok);
-          });
-        });
-      }
-
-      /** Refresh token if missing or expired */
-      async function ensureFreshToken(): Promise<void> {
-        if (!tokenRefresher) return;
-        let needsRefresh = !accessToken;
-        if (!needsRefresh && accessToken) {
-          const exp = readJwtClaims(accessToken)?.exp;
-          needsRefresh = typeof exp !== "number" || exp * 1000 < Date.now();
-        }
-        if (needsRefresh) {
-          await refreshAccessToken();
-        }
-      }
-
-      /** Connect and wait for auth, retrying once with a fresh token on failure */
-      async function connectWithAuth(sid: string): Promise<boolean> {
-        if (awaitingNewKey()) return false;
-        await ensureFreshToken();
-        connectWebSocket(sid);
-        // No socket to wait on (no gateway reached)
-        if (!ws) return false;
-        let ok = await waitForAuth();
-
-        // Auth failed: refresh token and retry once, unless the gateway
-        // refused its key (it takes no sign-in token)
-        if (!ok && tokenRefresher && !awaitingNewKey()) {
-          const fresh = await refreshAccessToken();
-          if (fresh) {
-            connectWebSocket(sid);
-            ok = await waitForAuth();
-          }
-        }
-        return ok;
-      }
-
-      // The gateway could not be reached, even after trying again
-      if (!(await ensureGateway())) {
-        onError?.(GATEWAY_UNREACHABLE_MESSAGE, "gateway_unreachable");
+      const refused = await readySocket(conversationId);
+      if (refused) {
+        onError?.(...refused);
         return;
       }
-
-      // Ensure WebSocket is connected to the right session
-      if (sessionId !== conversationId || ws?.readyState !== WebSocket.OPEN) {
-        const authOk = await connectWithAuth(conversationId);
-        if (!authOk || ws?.readyState !== WebSocket.OPEN) {
-          onError?.(...authFailure(conversationId));
-          return;
-        }
-      }
-
-      // WS is open but gateway hasn't confirmed auth yet (e.g. pre-connect
-      // or auto-reconnect raced ahead of the auth handshake)
-      if (!wsAuthenticated) {
-        let authOk = await waitForAuth();
-
-        // Auth rejected on the existing connection — reconnect with fresh token
-        if (!authOk) {
-          authOk = await connectWithAuth(conversationId);
-        }
-
-        if (!authOk || ws?.readyState !== WebSocket.OPEN) {
-          onError?.(...authFailure(conversationId));
-          return;
-        }
-      }
-
-      // The gateway already refused this conversation on connect
-      if (refusedSession?.sessionId === conversationId) {
-        onError?.(refusedSession.message, refusedSession.code);
-        return;
-      }
-
-      // Register callbacks
-      const callbackId = `${conversationId}-${Date.now()}`;
-      messageCallbacks.set(callbackId, {
-        onToken,
-        onComplete,
-        onError,
-        onToolStart,
-        onToolResult,
-      });
 
       // Send the persona and any explicit model pick. No pick (or the legacy
       // "auto") sends no override, so the server runs the default for the
@@ -820,8 +951,9 @@ function createGatewayClient(
       const storedModel = localStorage.getItem("beacon-selected-model");
       const modelOverride =
         storedModel && storedModel !== "auto" ? storedModel : undefined;
-      sendWsMessage({
+      const chat: WsIncoming = {
         type: "chat",
+        turn_id: turnId,
         content,
         persona_id: personaId,
         model_override: modelOverride,
@@ -835,7 +967,51 @@ function createGatewayClient(
           documents: attachments.documents,
           attachment_receipt: attachments.receipt,
         }),
+      };
+      messageCallbacks.set(crypto.randomUUID(), {
+        conversationId,
+        turnId,
+        // Sending the message again finds its reply, or starts it when the
+        // first try never arrived. Attachments are signed for one send, so
+        // those only ask for the reply
+        request: attachments ? { type: "resume", turn_id: turnId } : chat,
+        onToken,
+        onComplete,
+        onError,
+        onToolStart,
+        onToolResult,
+        ...lifecycle,
       });
+      sendWsMessage(chat);
+    },
+
+    async resumeReply(
+      conversationId: string,
+      turnId: string,
+      handlers: ReplyHandlers,
+    ): Promise<void> {
+      const reply: PendingReply = {
+        ...handlers,
+        conversationId,
+        turnId,
+        request: { type: "resume", turn_id: turnId },
+      };
+      const watched = () =>
+        [...messageCallbacks.values()].some((r) => r.turnId === turnId);
+
+      // Already on its way to another view of this conversation
+      if (watched()) {
+        messageCallbacks.set(crypto.randomUUID(), reply);
+        return;
+      }
+      const refused = await readySocket(conversationId);
+      if (refused) {
+        handlers.onError?.(...refused);
+        return;
+      }
+      const alreadyAsked = watched();
+      messageCallbacks.set(crypto.randomUUID(), reply);
+      if (!alreadyAsked) sendWsMessage(reply.request);
     },
 
     // Persona
@@ -1027,13 +1203,9 @@ function createGatewayClient(
         ws?.readyState === WebSocket.OPEN
       ) {
         const currentSessionId = sessionId;
-        ws.onopen = null;
-        ws.onmessage = null;
-        ws.onerror = null;
-        ws.onclose = null;
-        ws.close();
-        ws = null;
-        connectWebSocket(currentSessionId);
+        closeSocket();
+        if (messageCallbacks.size) void resumeReplies();
+        else connectWebSocket(currentSessionId);
       }
     },
 

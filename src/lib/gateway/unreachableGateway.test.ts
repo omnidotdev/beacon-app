@@ -256,3 +256,148 @@ describe("coming back online", () => {
     expect(discovery.getState().status).toBe("connected");
   });
 });
+
+describe("a reply still being written when the connection goes", () => {
+  /** Send a message on a working connection, noting what the view hears */
+  const ask = async (conversationId: string, turnId: string) => {
+    reachable = true;
+    doc.visibilityState = "visible";
+    const heard = {
+      reply: null as string | null,
+      error: null as string | null,
+      restarts: 0,
+      detached: 0,
+    };
+    await client.sendMessage(
+      conversationId,
+      "Hi",
+      undefined,
+      (message) => {
+        heard.reply = message.content;
+      },
+      (error) => {
+        heard.error = error;
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      turnId,
+      {
+        onRestart: () => {
+          heard.restarts++;
+        },
+        onDetach: () => {
+          heard.detached++;
+        },
+      },
+    );
+    const socket = FakeSocket.all.at(-1);
+    if (!socket) throw new Error("no socket opened");
+    return { heard, socket };
+  };
+
+  /** The connection drops under the app */
+  const drop = (socket: FakeSocket) => {
+    socket.readyState = 3;
+    socket.onclose?.();
+  };
+
+  const lastFrame = (socket?: FakeSocket) =>
+    JSON.parse(socket?.sent.at(-1) ?? "{}");
+
+  it("waits for the app to be on screen, then asks for the same reply", async () => {
+    const { heard, socket } = await ask("conv-away", "turn-away");
+    expect(lastFrame(socket)).toMatchObject({ turn_id: "turn-away" });
+
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    drop(socket);
+    await Bun.sleep(10);
+    expect(FakeSocket.all.at(-1)).toBe(socket);
+    expect(heard.error).toBeNull();
+
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await Bun.sleep(10);
+    const back = FakeSocket.all.at(-1);
+    expect(back).not.toBe(socket);
+    expect(lastFrame(back)).toMatchObject({
+      type: "chat",
+      turn_id: "turn-away",
+    });
+    expect(heard.restarts).toBe(1);
+    back?.receive({ type: "chat_chunk", content: "Hello" });
+    back?.receive({ type: "chat_complete", message_id: "m" });
+    expect(heard).toMatchObject({ reply: "Hello", error: null });
+  });
+
+  it("does not trust a connection that looks open after time away", async () => {
+    const { heard, socket } = await ask("conv-stale", "turn-stale");
+    const now = Date.now;
+    try {
+      doc.visibilityState = "hidden";
+      doc.dispatchEvent(new Event("visibilitychange"));
+      Date.now = () => now() + 10_000;
+      doc.visibilityState = "visible";
+      doc.dispatchEvent(new Event("visibilitychange"));
+      await Bun.sleep(10);
+    } finally {
+      Date.now = now;
+    }
+    const back = FakeSocket.all.at(-1);
+    expect(back).not.toBe(socket);
+    expect(lastFrame(back)).toMatchObject({ turn_id: "turn-stale" });
+    back?.receive({ type: "chat_complete", message_id: "m" });
+    expect(heard.error).toBeNull();
+  });
+
+  it("is left to finish when another conversation opens, and picked up later", async () => {
+    const { heard } = await ask("conv-left", "turn-left");
+    client.connect?.("conv-other");
+    await Bun.sleep(5);
+    expect(heard).toMatchObject({ detached: 1, error: null });
+
+    let reply: string | null = null;
+    await client.resumeReply?.("conv-left", "turn-left", {
+      onComplete: (message) => {
+        reply = message.content;
+      },
+    });
+    const back = FakeSocket.all.at(-1);
+    expect(back?.url).toEndWith("/conv-left");
+    expect(lastFrame(back)).toEqual({ type: "resume", turn_id: "turn-left" });
+    back?.receive({ type: "chat_chunk", content: "Done meanwhile" });
+    back?.receive({ type: "chat_complete", message_id: "m" });
+    expect(reply as string | null).toBe("Done meanwhile");
+  });
+
+  it("asks once when two views watch it", async () => {
+    const { heard, socket } = await ask("conv-two", "turn-two");
+    const asked = socket.sent.length;
+    let second: string | null = null;
+    await client.resumeReply?.("conv-two", "turn-two", {
+      onComplete: (message) => {
+        second = message.content;
+      },
+    });
+    expect(socket.sent.length).toBe(asked);
+    socket.receive({ type: "chat_chunk", content: "Hello" });
+    socket.receive({ type: "chat_complete", message_id: "m" });
+    expect([heard.reply, second as string | null]).toEqual(["Hello", "Hello"]);
+  });
+
+  it("fails plainly when the gateway stays out of reach", async () => {
+    const { heard, socket } = await ask("conv-gone", "turn-gone");
+    const now = Date.now;
+    reachable = false;
+    try {
+      drop(socket);
+      Date.now = () => now() + 120_000;
+      await Bun.sleep(1_500);
+    } finally {
+      Date.now = now;
+    }
+    expect(heard.error).toBe(GATEWAY_UNREACHABLE_MESSAGE);
+  });
+});
