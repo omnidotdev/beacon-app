@@ -119,7 +119,7 @@ interface PendingReply extends ReplyHandlers {
 /**
  * Create a gateway client that connects to the beacon-gateway
  */
-function createGatewayClient(
+export function createGatewayClient(
   config: GatewayClientConfig = {},
 ): ApiClient & GatewayClientExtensions {
   const {

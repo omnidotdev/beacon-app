@@ -84,7 +84,7 @@ const STUBBED = [
 const originals = new Map<string, PropertyDescriptor | undefined>();
 const local = new Map<string, string>();
 
-let client: ReturnType<typeof import("./client").getGatewayClient>;
+let client: ReturnType<typeof import("./client").createGatewayClient>;
 let discovery: ReturnType<typeof import("./discovery").getGatewayDiscovery>;
 let GATEWAY_UNREACHABLE_MESSAGE: string;
 
@@ -125,7 +125,9 @@ beforeAll(async () => {
   });
   ({ GATEWAY_UNREACHABLE_MESSAGE } = await import("./chatErrorCode"));
   discovery = (await import("./discovery")).getGatewayDiscovery();
-  client = (await import("./client")).getGatewayClient();
+  // Its own client: one another test file made first, before `window` was
+  // stubbed, never hears the app return
+  client = (await import("./client")).createGatewayClient();
 });
 
 afterAll(() => {
@@ -141,7 +143,7 @@ afterAll(() => {
 const startUnreachable = async () => {
   reachable = false;
   doc.visibilityState = "hidden";
-  // A fresh launch: no gateway reached yet (other test files share the client)
+  // A fresh launch: no gateway reached yet (other test files share discovery)
   client.disconnectFromGateway?.();
   await discovery.startDiscovery();
   expect(discovery.getState().status).toBe("error");
