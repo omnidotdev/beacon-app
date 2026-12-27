@@ -7,7 +7,7 @@ const app = {
   productId: "beacon",
   name: "Beacon",
   description:
-    "An always-on AI assistant runtime that connects to every channel — voice, Discord, Telegram, Slack, and more. Deploy a single binary and your assistant is everywhere.",
+    "An always-on AI assistant runtime that connects to your channels: voice, Discord, Telegram, Signal, and more. Deploy a single binary and your assistant is everywhere.",
   links: {
     website: "https://beacon.omni.dev",
     console: "https://console.omni.dev",
