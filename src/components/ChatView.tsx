@@ -65,6 +65,10 @@ interface ChatViewProps {
   billingNotice?: BillingNoticeKind | null;
   /** Send the last message again after its reply failed */
   onRetry?: () => void;
+  /** Stop the reply being written */
+  onStop?: () => void;
+  /** Ask for a new answer to the last message */
+  onRegenerate?: () => void;
 }
 
 function ChatView({
@@ -81,6 +85,8 @@ function ChatView({
   toolCalls,
   billingNotice,
   onRetry,
+  onStop,
+  onRegenerate,
 }: ChatViewProps) {
   const [input, setInput] = useState("");
   const [dictationIssue, setDictationIssue] = useState<DictationIssue | null>(
@@ -121,6 +127,8 @@ function ChatView({
         input={input}
         onInputChange={setInput}
         onSend={handleSend}
+        onStop={onStop}
+        onRegenerate={onRegenerate}
         nothingChargedOnRefusal={NOTHING_CHARGED_ON_REFUSAL}
         placeholder={placeholder}
         disabled={!canSend}

@@ -1,7 +1,15 @@
 import type { ComposerAttachment } from "@omnidotdev/thornberry/attachment-composer";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ChatMessage, Message, OutgoingAttachments } from "@/lib/api";
+import answerAgain from "@/lib/chat/answerAgain";
 import { toSendFailure } from "@/lib/chat/attachmentRefusal";
 import prepareLocalAttachments, {
   type PreparedAttachments,
@@ -43,7 +51,12 @@ interface FailedSend {
   messageIds: string[];
   /** Set when the gateway may still have the reply, so a retry finds it */
   turnId?: string;
+  /** Set when the message was being answered again */
+  replaces?: string;
 }
+
+/** Nothing to hear from a client that never says what its gateway can do */
+const noFeatureChanges = () => () => {};
 
 interface UseChatOptions {
   conversationId: string | null;
@@ -103,6 +116,7 @@ export function useChat({
         timestamp: new Date(m.timestamp),
         isError: m.isError,
         attachments: m.attachments,
+        gatewayId: m.gatewayId,
       })),
       ...(streamingMessage ? [streamingMessage] : []),
     ],
@@ -148,6 +162,8 @@ export function useChat({
       attached: ComposerAttachment[];
       /** Whether the message can be sent again as it was */
       canResend: boolean;
+      /** The gateway's id for the reply this one replaces */
+      replaces?: string;
     }) => {
       const stopWaiting = () => {
         // Another reply took this view over
@@ -180,6 +196,7 @@ export function useChat({
             attached: reply.attached,
             messageIds: [reply.messageId, failed.id],
             turnId,
+            replaces: reply.replaces,
           });
         }
       };
@@ -207,6 +224,7 @@ export function useChat({
           if (message.content.trim()) {
             await localDb.settleTurn(reply.conversationId, reply.turnId, {
               content: message.content,
+              gatewayId: message.gatewayId,
             });
           } else {
             await failReply(EMPTY_REPLY_MESSAGE, { retryable: true });
@@ -248,6 +266,13 @@ export function useChat({
           if (watchedTurnRef.current !== reply.turnId) return;
           streamingContentRef.current = "";
           setToolCalls(new Map());
+        },
+        onTextRestart: () => {
+          if (watchedTurnRef.current !== reply.turnId) return;
+          streamingContentRef.current = "";
+          setStreamingMessage((prev) =>
+            prev ? { ...prev, content: "" } : null,
+          );
         },
         onDetach: stopWaiting,
       };
@@ -294,6 +319,7 @@ export function useChat({
       content: string,
       attached: ComposerAttachment[] = [],
       turnId: string = crypto.randomUUID(),
+      replaces?: string,
     ): Promise<{ ok: boolean; error?: string; code?: string }> => {
       if ((!content.trim() && !attached.length) || isLoading) {
         return { ok: false };
@@ -415,6 +441,7 @@ export function useChat({
         content,
         attached,
         canResend: true,
+        replaces,
       });
 
       // Send message to gateway for AI response
@@ -433,7 +460,12 @@ export function useChat({
         handlers.onToolResult,
         outgoing,
         turnId,
-        { onRestart: handlers.onRestart, onDetach: handlers.onDetach },
+        {
+          onRestart: handlers.onRestart,
+          onTextRestart: handlers.onTextRestart,
+          onDetach: handlers.onDetach,
+          replaces,
+        },
       );
 
       // Navigate to new conversation after WebSocket is established
@@ -469,8 +501,43 @@ export function useChat({
     if (!retryable) return;
     setFailedSend(null);
     await localDb.deleteMessages(retryable.messageIds);
-    await sendMessage(retryable.content, retryable.attached, retryable.turnId);
+    await sendMessage(
+      retryable.content,
+      retryable.attached,
+      retryable.turnId,
+      retryable.replaces,
+    );
   }, [retryable, sendMessage]);
+
+  // An older gateway can do neither, so neither is offered
+  const onFeaturesChange = api.onFeaturesChange ?? noFeatureChanges;
+  const canStop = useSyncExternalStore(
+    onFeaturesChange,
+    () => api.hasFeature?.("stop") ?? false,
+    () => false,
+  );
+  const canReplace = useSyncExternalStore(
+    onFeaturesChange,
+    () => api.hasFeature?.("replace") ?? false,
+    () => false,
+  );
+
+  /** Stop the reply being written, keeping what it said */
+  const stop = useCallback(() => {
+    if (watchedTurnRef.current) api.stopReply?.(watchedTurnRef.current);
+  }, [api]);
+
+  const replaceable = useMemo(
+    () => (canReplace && !isLoading ? answerAgain(messages) : null),
+    [canReplace, isLoading, messages],
+  );
+
+  /** Ask for a new answer to the last message, in place of its reply */
+  const regenerate = useCallback(async () => {
+    if (!replaceable) return;
+    await localDb.deleteMessages(replaceable.messageIds);
+    await sendMessage(replaceable.content, [], undefined, replaceable.replaces);
+  }, [replaceable, sendMessage]);
 
   const clearMessages = useCallback(() => {
     setStreamingMessage(null);
@@ -485,6 +552,8 @@ export function useChat({
     billingNotice,
     sendMessage,
     retry: retryable ? retry : undefined,
+    stop: canStop ? stop : undefined,
+    regenerate: replaceable ? regenerate : undefined,
     clearMessages,
   };
 }

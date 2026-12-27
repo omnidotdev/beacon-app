@@ -52,6 +52,8 @@ export interface Message {
   isError?: boolean;
   /** What was sent with the message, kept with its conversation */
   attachments?: MessageAttachment[];
+  /** The gateway's id for a reply, which asking for a new one names */
+  gatewayId?: string;
 }
 
 /** An image or file sent with a message, as shown in the conversation */
@@ -219,6 +221,7 @@ export interface ChatMessage {
   isStreaming?: boolean;
   isError?: boolean;
   attachments?: MessageAttachment[];
+  gatewayId?: string;
 }
 
 // API client interface
@@ -247,9 +250,24 @@ export interface ReplyHandlers {
   ) => void;
   /** The connection came back and the reply is sent again from its start */
   onRestart?: () => void;
+  /** The gateway threw away the text so far and writes the reply again */
+  onTextRestart?: () => void;
   /** Nobody watches the reply anymore; it finishes on the gateway */
   onDetach?: () => void;
 }
+
+/** How a message is sent, beyond its content */
+export interface SendOptions
+  extends Pick<ReplyHandlers, "onDetach" | "onRestart" | "onTextRestart"> {
+  /** The gateway's id for the reply this one replaces */
+  replaces?: string;
+}
+
+/**
+ * What a gateway can do beyond answering: stop a reply, and answer the last
+ * message again. An older one names none
+ */
+export type GatewayFeature = "stop" | "replace";
 
 export interface ApiClient {
   // Skills
@@ -289,8 +307,14 @@ export interface ApiClient {
     attachments?: OutgoingAttachments,
     /** Names the reply, to pick it up with `resumeReply` */
     turnId?: string,
-    lifecycle?: Pick<ReplyHandlers, "onDetach" | "onRestart">,
+    options?: SendOptions,
   ): Promise<void>;
+  /** Stop a reply being written. It completes with what it said so far */
+  stopReply?(turnId: string): void;
+  /** What the connected gateway can do */
+  hasFeature?(feature: GatewayFeature): boolean;
+  /** Hear when what the gateway can do changes; returns how to stop */
+  onFeaturesChange?(listener: () => void): () => void;
   /**
    * Pick up the reply to an earlier message: everything it said so far, then
    * the rest as it comes

@@ -65,6 +65,26 @@ afterAll(() => {
   }
 });
 
+/** Wait for something the client does on its own time, such as reconnecting */
+const until = async (happened: () => boolean) => {
+  for (let tries = 0; !happened(); tries++) {
+    if (tries > 400) throw new Error("did not happen in time");
+    await Bun.sleep(5);
+  }
+};
+
+/** Wait for the socket that takes over from `lost`, and what it was sent */
+const reconnected = async (lost: FakeSocket, sid: string, frames: number) => {
+  await until(() => FakeSocket.last !== lost);
+  const socket = FakeSocket.last;
+  if (!socket) throw new Error("no socket opened");
+  await Bun.sleep(1);
+  const before = socket.sent.length;
+  socket.receive({ type: "connected", session_id: sid });
+  await until(() => socket.sent.length >= before + frames);
+  return socket;
+};
+
 /** Connect the client to `conversationId` and confirm its sign-in */
 const connect = async (conversationId: string): Promise<FakeSocket> => {
   getGatewayClient().connect?.(conversationId);
@@ -171,15 +191,81 @@ describe("a reply cut off by a lost connection", () => {
     const turn = await send("conv-2", "Tell me a story");
     first.receive({ type: "chat_chunk", content: "Once upon" });
     first.drop();
-    await Bun.sleep(5);
-
-    const second = FakeSocket.last;
-    if (!second || second === first) throw new Error("did not reconnect");
-    second.receive({ type: "connected", session_id: "conv-2" });
-    await Bun.sleep(5);
+    const second = await reconnected(first, "conv-2", 1);
     second.receive({ type: "chat_chunk", content: "Once upon a time" });
     second.receive({ type: "chat_complete", message_id: "m2" });
     expect(turn.failed()).toBeNull();
     expect(turn.reply()?.content).toBe("Once upon a time");
+  });
+});
+
+describe("a reply shown as it is written", () => {
+  it("is asked for live and starts over when the gateway says so", async () => {
+    const socket = await connect("conv-live");
+    let restarts = 0;
+    let reply: Message | null = null;
+    await getGatewayClient().sendMessage(
+      "conv-live",
+      "Hi",
+      undefined,
+      (message) => {
+        reply = message;
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "turn-live",
+      { onTextRestart: () => restarts++, replaces: "g0" },
+    );
+    expect(JSON.parse(socket.sent.at(-1) ?? "")).toMatchObject({
+      type: "chat",
+      turn_id: "turn-live",
+      live: true,
+      replaces: "g0",
+    });
+
+    socket.receive({ type: "chat_chunk", content: "Hal" });
+    socket.receive({ type: "chat_restart" });
+    socket.receive({ type: "chat_chunk", content: "Hello" });
+    socket.receive({ type: "chat_complete", message_id: "g1" });
+    expect(restarts).toBe(1);
+    expect(reply).toMatchObject({ content: "Hello", gatewayId: "g1" });
+  });
+
+  it("can be stopped, on a new connection too", async () => {
+    const first = await connect("conv-stop");
+    const turnId = "turn-stop";
+    const { sendMessage, stopReply } = getGatewayClient();
+    const rest = [undefined, undefined, undefined, undefined, undefined];
+    await sendMessage("conv-stop", "Hi", ...rest, undefined, undefined, turnId);
+    stopReply?.(turnId);
+    const stop = { type: "stop", turn_id: turnId };
+    expect(JSON.parse(first.sent.at(-1) ?? "")).toEqual(stop);
+
+    first.drop();
+    const second = await reconnected(first, "conv-stop", 2);
+    expect(JSON.parse(second.sent.at(-1) ?? "")).toEqual(stop);
+    second.receive({ type: "chat_complete", message_id: "g2" });
+  });
+});
+
+describe("what a gateway can do", () => {
+  it("is known once connected, and nothing on an older one", async () => {
+    const client = getGatewayClient();
+    let changes = 0;
+    const leave = client.onFeaturesChange?.(() => changes++);
+    const socket = await connect("conv-older");
+    expect(client.hasFeature?.("stop")).toBe(false);
+    socket.receive({
+      type: "connected",
+      session_id: "conv-older",
+      features: ["stop", "replace"],
+    });
+    expect(client.hasFeature?.("stop")).toBe(true);
+    expect(client.hasFeature?.("replace")).toBe(true);
+    expect(changes).toBe(2);
+    leave?.();
   });
 });
