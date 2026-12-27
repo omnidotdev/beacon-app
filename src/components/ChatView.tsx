@@ -527,7 +527,7 @@ function Avatar({ name, avatar, size = "md", personaId }: AvatarProps) {
       <img
         src={avatar}
         alt={name}
-        className={`${sizeClasses[size]} rounded-full object-cover ring-2 ring-brand-accent/20`}
+        className={`${sizeClasses[size]} shrink-0 rounded-full object-cover ring-2 ring-brand-accent/20`}
       />
     );
   }
@@ -535,7 +535,7 @@ function Avatar({ name, avatar, size = "md", personaId }: AvatarProps) {
   if (personaId === NO_PERSONA_ID) {
     return (
       <div
-        className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary`}
+        className={`${sizeClasses[size]} flex shrink-0 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary`}
       >
         <BeaconLogo className={avatarIconSizes[size]} />
       </div>
@@ -551,7 +551,7 @@ function Avatar({ name, avatar, size = "md", personaId }: AvatarProps) {
 
   return (
     <div
-      className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-background bg-gradient-to-br from-brand-accent/30 to-brand-accent/10 font-semibold text-brand-accent`}
+      className={`${sizeClasses[size]} flex shrink-0 items-center justify-center rounded-full bg-background bg-gradient-to-br from-brand-accent/30 to-brand-accent/10 font-semibold text-brand-accent`}
     >
       {initials}
     </div>
@@ -570,13 +570,13 @@ function UserAvatar({
       <img
         src={image}
         alt={name ?? "You"}
-        className="h-8 w-8 rounded-full object-cover"
+        className="h-8 w-8 shrink-0 rounded-full object-cover"
       />
     );
   }
 
   return (
-    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-elevated text-muted-foreground">
+    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-elevated text-muted-foreground">
       <User size={16} />
     </div>
   );
