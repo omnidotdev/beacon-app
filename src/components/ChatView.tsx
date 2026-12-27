@@ -223,19 +223,22 @@ function EmptyState({
             personaId={persona?.id}
           />
         )}
-        {/* Opaque base: it overlaps the persona avatar, which must not show through */}
-        <div className="relative z-10 rounded-full bg-background ring-2 ring-primary/20">
-          {user?.image ? (
-            <img
-              src={user.image}
-              alt={user.name ?? "You"}
-              className="h-12 w-12 rounded-full object-cover"
-            />
-          ) : (
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-elevated text-muted-foreground">
-              <User size={20} />
-            </div>
-          )}
+        {/* Opaque base, reaching under the ring too: the persona avatar and its
+            ring must not show through where the two overlap */}
+        <div className="relative z-10 -m-0.5 rounded-full bg-background p-0.5">
+          <div className="rounded-full ring-2 ring-primary/20">
+            {user?.image ? (
+              <img
+                src={user.image}
+                alt={user.name ?? "You"}
+                className="h-12 w-12 rounded-full object-cover"
+              />
+            ) : (
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-elevated text-muted-foreground">
+                <User size={20} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
       {personaLoading ? (
