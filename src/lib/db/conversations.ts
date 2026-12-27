@@ -30,6 +30,7 @@ function toApiMessage(
     content: local.content,
     timestamp: local.timestamp,
     isError: local.isError,
+    gatewayId: local.gatewayId,
     ...(attachments.length
       ? { attachments: attachments.map(toMessageAttachment) }
       : {}),
@@ -237,7 +238,7 @@ export async function getPendingTurn(
 export async function settleTurn(
   conversationId: string,
   turnId: string,
-  reply: { content: string; isError?: boolean },
+  reply: { content: string; isError?: boolean; gatewayId?: string },
 ): Promise<Message | null> {
   return db.transaction("rw", [db.conversations, db.messages], async () => {
     const conversation = await db.conversations.get(conversationId);
@@ -251,6 +252,7 @@ export async function settleTurn(
       content: reply.content,
       timestamp: now,
       isError: reply.isError,
+      gatewayId: reply.gatewayId,
     };
     await db.messages.add(message);
     await db.conversations.update(conversationId, {

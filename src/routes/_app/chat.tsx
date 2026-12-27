@@ -79,6 +79,8 @@ function ChatPage() {
     billingNotice,
     sendMessage,
     retry,
+    stop,
+    regenerate,
     clearMessages,
   } = useChat({
     conversationId,
@@ -202,6 +204,8 @@ function ChatPage() {
         billingNotice={billingNotice}
         onSendMessage={handleSendMessage}
         onRetry={retry}
+        onStop={stop}
+        onRegenerate={regenerate}
         error={error}
         voiceAvailable={status?.voice_available}
         onVoiceStart={handleVoiceStart}

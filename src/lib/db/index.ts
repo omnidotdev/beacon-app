@@ -32,6 +32,8 @@ export interface LocalMessage {
   content: string;
   timestamp: number;
   isError?: boolean;
+  /** The gateway's id for a reply */
+  gatewayId?: string;
 }
 
 /**

@@ -9,6 +9,7 @@ import type {
   ConfigureProviderParams,
   ConfigureProviderResponse,
   Conversation,
+  GatewayFeature,
   InstallPersonaParams,
   InstallSkillParams,
   MarketplacePersona,
@@ -23,6 +24,7 @@ import type {
   ReplyHandlers,
   SearchPersonasParams,
   SearchSkillsParams,
+  SendOptions,
   Skill,
   SkillListResponse,
   SystemStatus,
@@ -62,7 +64,7 @@ const isHidden = () =>
 
 // WebSocket message types (matching gateway)
 interface WsIncoming {
-  type: "chat" | "resume" | "ping" | "auth";
+  type: "chat" | "resume" | "stop" | "ping" | "auth";
   token?: string | null;
   content?: string;
   persona_id?: string;
@@ -72,11 +74,16 @@ interface WsIncoming {
   attachment_receipt?: string;
   /** Names the reply, so it can be picked up after a lost connection */
   turn_id?: string;
+  /** Send the reply as it is written */
+  live?: boolean;
+  /** The reply this one replaces */
+  replaces?: string;
 }
 
 interface WsOutgoing {
   type:
     | "chat_chunk"
+    | "chat_restart"
     | "chat_complete"
     | "error"
     | "pong"
@@ -91,6 +98,7 @@ interface WsOutgoing {
   code?: string;
   message?: string;
   session_id?: string;
+  features?: string[];
   // Tool event fields
   tool_id?: string;
   name?: string;
@@ -116,6 +124,8 @@ interface PendingReply extends ReplyHandlers {
   request: WsIncoming;
   /** The connection it was last asked for on, which brings it once */
   askedOn?: WebSocket | null;
+  /** The user stopped it, which a new connection is told too */
+  stopped?: boolean;
 }
 
 /**
@@ -150,6 +160,9 @@ export function createGatewayClient(
   let streamingContent = "";
   // Listeners for results the gateway delivers on its own (scheduled runs)
   const pushedListeners = new Set<PushedMessageListener>();
+  // What the connected gateway said it can do
+  let features: readonly string[] = [];
+  const featureListeners = new Set<() => void>();
   // Resolvers for code awaiting the gateway auth handshake result
   let authWaiters: ((ok: boolean) => void)[] = [];
   // A conversation the gateway refused to open (for example over the plan's
@@ -629,6 +642,7 @@ export function createGatewayClient(
             if (asked.has(reply.turnId)) continue;
             asked.add(reply.turnId);
             sendWsMessage(reply.request);
+            if (reply.stopped) sendStop(reply.turnId);
           }
           return;
         }
@@ -731,6 +745,8 @@ export function createGatewayClient(
         console.log("[gateway] Session connected:", msg.session_id);
         reconnectAttempts = 0;
         wsAuthenticated = true;
+        features = msg.features ?? [];
+        for (const listener of featureListeners) listener();
         for (const resolve of authWaiters) resolve(true);
         authWaiters = [];
         break;
@@ -766,6 +782,11 @@ export function createGatewayClient(
         }
         break;
 
+      case "chat_restart":
+        streamingContent = "";
+        for (const cb of messageCallbacks.values()) cb.onTextRestart?.();
+        break;
+
       case "chat_complete":
         // Complete the message with accumulated content
         for (const [key, cb] of messageCallbacks.entries()) {
@@ -774,6 +795,7 @@ export function createGatewayClient(
             role: "assistant",
             content: streamingContent,
             timestamp: Date.now(),
+            gatewayId: msg.message_id,
           });
           messageCallbacks.delete(key);
         }
@@ -840,6 +862,10 @@ export function createGatewayClient(
         }
         break;
     }
+  }
+
+  function sendStop(turnId: string): void {
+    sendWsMessage({ type: "stop", turn_id: turnId });
   }
 
   function sendWsMessage(msg: WsIncoming): void {
@@ -952,7 +978,7 @@ export function createGatewayClient(
       ) => void,
       attachments?: OutgoingAttachments,
       turnId: string = crypto.randomUUID(),
-      lifecycle?: Pick<ReplyHandlers, "onDetach" | "onRestart">,
+      { replaces, ...lifecycle }: SendOptions = {},
     ): Promise<void> {
       const refused = await readySocket(conversationId);
       if (refused) {
@@ -969,6 +995,8 @@ export function createGatewayClient(
       const chat: WsIncoming = {
         type: "chat",
         turn_id: turnId,
+        live: true,
+        replaces,
         content,
         persona_id: personaId,
         model_override: modelOverride,
@@ -999,6 +1027,20 @@ export function createGatewayClient(
         ...lifecycle,
       });
       sendWsMessage(chat);
+    },
+
+    stopReply(turnId: string): void {
+      for (const reply of messageCallbacks.values()) {
+        if (reply.turnId === turnId) reply.stopped = true;
+      }
+      sendStop(turnId);
+    },
+
+    hasFeature: (feature: GatewayFeature) => features.includes(feature),
+
+    onFeaturesChange(listener: () => void): () => void {
+      featureListeners.add(listener);
+      return () => featureListeners.delete(listener);
     },
 
     async resumeReply(
