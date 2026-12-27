@@ -223,19 +223,22 @@ function EmptyState({
             personaId={persona?.id}
           />
         )}
-        {/* Opaque base: it overlaps the persona avatar, which must not show through */}
-        <div className="relative z-10 rounded-full bg-background ring-2 ring-primary/20">
-          {user?.image ? (
-            <img
-              src={user.image}
-              alt={user.name ?? "You"}
-              className="h-12 w-12 rounded-full object-cover"
-            />
-          ) : (
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-elevated text-muted-foreground">
-              <User size={20} />
-            </div>
-          )}
+        {/* Opaque base, reaching under the ring too: the persona avatar and its
+            ring must not show through where the two overlap */}
+        <div className="relative z-10 -m-0.5 rounded-full bg-background p-0.5">
+          <div className="rounded-full ring-2 ring-primary/20">
+            {user?.image ? (
+              <img
+                src={user.image}
+                alt={user.name ?? "You"}
+                className="h-12 w-12 rounded-full object-cover"
+              />
+            ) : (
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-elevated text-muted-foreground">
+                <User size={20} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
       {personaLoading ? (
@@ -527,7 +530,7 @@ function Avatar({ name, avatar, size = "md", personaId }: AvatarProps) {
       <img
         src={avatar}
         alt={name}
-        className={`${sizeClasses[size]} rounded-full object-cover ring-2 ring-brand-accent/20`}
+        className={`${sizeClasses[size]} shrink-0 rounded-full object-cover ring-2 ring-brand-accent/20`}
       />
     );
   }
@@ -535,7 +538,7 @@ function Avatar({ name, avatar, size = "md", personaId }: AvatarProps) {
   if (personaId === NO_PERSONA_ID) {
     return (
       <div
-        className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary`}
+        className={`${sizeClasses[size]} flex shrink-0 items-center justify-center rounded-full bg-background bg-gradient-to-br from-primary/30 to-primary/10 text-primary`}
       >
         <BeaconLogo className={avatarIconSizes[size]} />
       </div>
@@ -551,7 +554,7 @@ function Avatar({ name, avatar, size = "md", personaId }: AvatarProps) {
 
   return (
     <div
-      className={`${sizeClasses[size]} flex items-center justify-center rounded-full bg-background bg-gradient-to-br from-brand-accent/30 to-brand-accent/10 font-semibold text-brand-accent`}
+      className={`${sizeClasses[size]} flex shrink-0 items-center justify-center rounded-full bg-background bg-gradient-to-br from-brand-accent/30 to-brand-accent/10 font-semibold text-brand-accent`}
     >
       {initials}
     </div>
@@ -570,13 +573,13 @@ function UserAvatar({
       <img
         src={image}
         alt={name ?? "You"}
-        className="h-8 w-8 rounded-full object-cover"
+        className="h-8 w-8 shrink-0 rounded-full object-cover"
       />
     );
   }
 
   return (
-    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-elevated text-muted-foreground">
+    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-elevated text-muted-foreground">
       <User size={16} />
     </div>
   );

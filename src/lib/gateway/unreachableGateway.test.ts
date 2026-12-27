@@ -389,6 +389,42 @@ describe("a reply still being written when the connection goes", () => {
     expect([heard.reply, second as string | null]).toEqual(["Hello", "Hello"]);
   });
 
+  it("is not asked for again on a connection already bringing it", async () => {
+    const { heard, socket } = await ask("conv-found", "turn-found");
+    await client.resumeReply?.("conv-found", "turn-found", {});
+    const asked = socket.sent.length;
+    const pushed: string[] = [];
+    const stop = client.onPushedMessage?.((content) => pushed.push(content));
+
+    // The app finds its gateway again while the reply is being written
+    await discovery.connectTo(GATEWAY);
+    await discovery.connectTo(GATEWAY);
+    await Bun.sleep(10);
+    expect(FakeSocket.all.at(-1)).toBe(socket);
+    expect(socket.sent.length).toBe(asked);
+    expect(heard.restarts).toBe(0);
+
+    socket.receive({ type: "chat_chunk", content: "Hello" });
+    socket.receive({ type: "chat_complete", message_id: "m" });
+    stop?.();
+    expect(heard.reply).toBe("Hello");
+    expect(pushed).toEqual([]);
+  });
+
+  it("is asked for once on a new connection when two views watch it", async () => {
+    const { heard, socket } = await ask("conv-both", "turn-both");
+    await client.resumeReply?.("conv-both", "turn-both", {});
+    drop(socket);
+    await Bun.sleep(10);
+    const back = FakeSocket.all.at(-1);
+    expect(back).not.toBe(socket);
+    const asks = back?.sent.filter((frame) => frame.includes("turn-both"));
+    expect(asks).toHaveLength(1);
+    back?.receive({ type: "chat_chunk", content: "Hello" });
+    back?.receive({ type: "chat_complete", message_id: "m" });
+    expect(heard.reply).toBe("Hello");
+  });
+
   it("fails plainly when the gateway stays out of reach", async () => {
     const { heard, socket } = await ask("conv-gone", "turn-gone");
     const now = Date.now;

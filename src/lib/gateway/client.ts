@@ -114,6 +114,8 @@ interface PendingReply extends ReplyHandlers {
   turnId: string;
   /** What asks a new connection for this reply */
   request: WsIncoming;
+  /** The connection it was last asked for on, which brings it once */
+  askedOn?: WebSocket | null;
 }
 
 /**
@@ -592,7 +594,7 @@ export function createGatewayClient(
   }
 
   /**
-   * Ask for every reply still being waited for again, on a new connection.
+   * Ask again for every reply its connection was lost for, on a new one.
    * Waits for the app to be on screen, since a phone gives a hidden one no
    * network, and gives up after a minute of trying
    */
@@ -610,9 +612,22 @@ export function createGatewayClient(
           (await connectWithAuth(conversationId)) &&
           ws?.readyState === WebSocket.OPEN
         ) {
+          // Finding the gateway again keeps an open connection, and asking
+          // twice on one brings the whole reply twice
+          const connection = ws;
+          const lost = [...messageCallbacks.values()].filter(
+            (reply) => reply.askedOn !== connection,
+          );
+          if (!lost.length) return;
+
           streamingContent = "";
-          for (const reply of messageCallbacks.values()) {
+          const asked = new Set<string>();
+          for (const reply of lost) {
             reply.onRestart?.();
+            reply.askedOn = connection;
+            // One request serves every view of the same reply
+            if (asked.has(reply.turnId)) continue;
+            asked.add(reply.turnId);
             sendWsMessage(reply.request);
           }
           return;
@@ -975,6 +990,7 @@ export function createGatewayClient(
         // first try never arrived. Attachments are signed for one send, so
         // those only ask for the reply
         request: attachments ? { type: "resume", turn_id: turnId } : chat,
+        askedOn: ws,
         onToken,
         onComplete,
         onError,
@@ -997,10 +1013,12 @@ export function createGatewayClient(
         request: { type: "resume", turn_id: turnId },
       };
       const watched = () =>
-        [...messageCallbacks.values()].some((r) => r.turnId === turnId);
+        [...messageCallbacks.values()].find((r) => r.turnId === turnId);
 
       // Already on its way to another view of this conversation
-      if (watched()) {
+      const other = watched();
+      if (other) {
+        reply.askedOn = other.askedOn;
         messageCallbacks.set(crypto.randomUUID(), reply);
         return;
       }
@@ -1010,6 +1028,7 @@ export function createGatewayClient(
         return;
       }
       const alreadyAsked = watched();
+      reply.askedOn = alreadyAsked ? alreadyAsked.askedOn : ws;
       messageCallbacks.set(crypto.randomUUID(), reply);
       if (!alreadyAsked) sendWsMessage(reply.request);
     },
