@@ -231,6 +231,26 @@ export interface VoiceApi {
   speak(text: string): Promise<void>;
 }
 
+/** What a view waiting for a reply hears about it */
+export interface ReplyHandlers {
+  onToken?: (token: string) => void;
+  onComplete?: (message: Message) => void;
+  /** `code` is the gateway error code (e.g. `out_of_credits`), when sent */
+  onError?: (error: string, code?: string) => void;
+  onToolStart?: (toolId: string, name: string) => void;
+  onToolResult?: (
+    toolId: string,
+    name: string,
+    invocation: string,
+    output: string,
+    isError: boolean,
+  ) => void;
+  /** The connection came back and the reply is sent again from its start */
+  onRestart?: () => void;
+  /** Nobody watches the reply anymore; it finishes on the gateway */
+  onDetach?: () => void;
+}
+
 export interface ApiClient {
   // Skills
   listInstalledSkills(): Promise<SkillListResponse>;
@@ -267,6 +287,18 @@ export interface ApiClient {
       isError: boolean,
     ) => void,
     attachments?: OutgoingAttachments,
+    /** Names the reply, to pick it up with `resumeReply` */
+    turnId?: string,
+    lifecycle?: Pick<ReplyHandlers, "onDetach" | "onRestart">,
+  ): Promise<void>;
+  /**
+   * Pick up the reply to an earlier message: everything it said so far, then
+   * the rest as it comes
+   */
+  resumeReply?(
+    conversationId: string,
+    turnId: string,
+    handlers: ReplyHandlers,
   ): Promise<void>;
 
   // Persona

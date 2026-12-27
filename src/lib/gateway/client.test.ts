@@ -166,17 +166,20 @@ describe("a pushed frame", () => {
 });
 
 describe("a reply cut off by a lost connection", () => {
-  it("never carries into the next reply", async () => {
+  it("is asked for again and never repeats what it already said", async () => {
     const first = await connect("conv-2");
-    const cut = await send("conv-2", "Tell me a story");
+    const turn = await send("conv-2", "Tell me a story");
     first.receive({ type: "chat_chunk", content: "Once upon" });
     first.drop();
-    expect(cut.failed()).toBe("Connection lost");
+    await Bun.sleep(5);
 
-    const second = await connect("conv-2");
-    const turn = await send("conv-2", "Try again");
-    second.receive({ type: "chat_chunk", content: "Hello" });
+    const second = FakeSocket.last;
+    if (!second || second === first) throw new Error("did not reconnect");
+    second.receive({ type: "connected", session_id: "conv-2" });
+    await Bun.sleep(5);
+    second.receive({ type: "chat_chunk", content: "Once upon a time" });
     second.receive({ type: "chat_complete", message_id: "m2" });
-    expect(turn.reply()?.content).toBe("Hello");
+    expect(turn.failed()).toBeNull();
+    expect(turn.reply()?.content).toBe("Once upon a time");
   });
 });

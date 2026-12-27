@@ -88,10 +88,9 @@ function ChatView({
   );
 
   const canSend = isConnected && modelLoaded !== false;
-  // Attachments are checked by the web app's server before sending, so the
-  // desktop app (which talks to its own gateway) has none, and they need an
-  // account to be kept with
-  const canAttach = !isNative() && Boolean(user);
+  // On the web, attachments are checked by the app's server for a signed-in
+  // user. The native app prepares its own and talks to the user's own gateway
+  const canAttach = isNative() || Boolean(user);
   const files = useAttachments({ disabled: isLoading || !canSend });
 
   const handleSend = async () => {

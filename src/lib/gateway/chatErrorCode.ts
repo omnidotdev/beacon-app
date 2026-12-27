@@ -40,6 +40,10 @@ const getChatErrorKind = (code: string | undefined): ChatErrorKind => {
 export const GATEWAY_UNREACHABLE_MESSAGE =
   "Can't reach your Beacon gateway. Make sure it's running, then try again.";
 
+/** Plain copy for a reply cut off by a connection that did not come back */
+export const CONNECTION_LOST_MESSAGE =
+  "The connection was lost. Check your internet, then try again.";
+
 /** Plain copy for a reply that came back with nothing in it */
 export const EMPTY_REPLY_MESSAGE =
   "Beacon couldn't finish that reply. Please try again.";

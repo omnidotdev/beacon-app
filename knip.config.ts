@@ -9,6 +9,8 @@ const knipConfig: KnipConfig = {
   ignoreDependencies: [
     // Nitro runtime dependency
     "srvx",
+    // Imported as "buffer/", so Node does not pick its built-in instead
+    "buffer",
   ],
 };
 

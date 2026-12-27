@@ -7,6 +7,7 @@ import {
   type LocalAttachment,
   type LocalConversation,
   type LocalMessage,
+  type PendingTurn,
 } from "./index";
 
 // Convert local format to API format
@@ -206,6 +207,58 @@ export async function addMessage(
   }
 
   return toApiMessage(message, attachments);
+}
+
+/** Note that a conversation waits for the reply to a message */
+export async function setPendingTurn(
+  conversationId: string,
+  pendingTurn: PendingTurn,
+): Promise<void> {
+  await db.conversations.update(conversationId, { pendingTurn });
+}
+
+/** The reply a conversation waits for, with the message it answers */
+export async function getPendingTurn(
+  conversationId: string,
+): Promise<{ turn: PendingTurn; message: Message } | null> {
+  const turn = (await db.conversations.get(conversationId))?.pendingTurn;
+  if (!turn) return null;
+  const messages = await getMessages(conversationId);
+  const message = messages.find(({ id }) => id === turn.messageId);
+  return message ? { turn, message } : null;
+}
+
+/**
+ * Save the reply a conversation waits for, or its failure. Every tab and view
+ * watching a reply calls this, and only the first saves it
+ * @returns The saved message, or null when the conversation was not waiting
+ * for this reply (already saved, or the conversation was deleted)
+ */
+export async function settleTurn(
+  conversationId: string,
+  turnId: string,
+  reply: { content: string; isError?: boolean },
+): Promise<Message | null> {
+  return db.transaction("rw", [db.conversations, db.messages], async () => {
+    const conversation = await db.conversations.get(conversationId);
+    if (conversation?.pendingTurn?.turnId !== turnId) return null;
+
+    const now = Date.now();
+    const message: LocalMessage = {
+      id: generateId(),
+      conversationId,
+      role: "assistant",
+      content: reply.content,
+      timestamp: now,
+      isError: reply.isError,
+    };
+    await db.messages.add(message);
+    await db.conversations.update(conversationId, {
+      pendingTurn: undefined,
+      updatedAt: now,
+    });
+    return toApiMessage(message);
+  });
 }
 
 /**

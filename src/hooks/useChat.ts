@@ -3,6 +3,9 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage, Message, OutgoingAttachments } from "@/lib/api";
 import { toSendFailure } from "@/lib/chat/attachmentRefusal";
+import prepareLocalAttachments, {
+  type PreparedAttachments,
+} from "@/lib/chat/prepareLocalAttachments";
 import * as localDb from "@/lib/db/conversations";
 import getChatErrorKind, {
   type BillingNoticeKind,
@@ -38,6 +41,8 @@ interface FailedSend {
   attached: ComposerAttachment[];
   /** The sent message and the failed reply, replaced when retried */
   messageIds: string[];
+  /** Set when the gateway may still have the reply, so a retry finds it */
+  turnId?: string;
 }
 
 interface UseChatOptions {
@@ -104,9 +109,9 @@ export function useChat({
     [localMessages, streamingMessage],
   );
 
-  // Pre-connect WebSocket when conversation is active (web mode)
+  // Pre-connect WebSocket when conversation is active
   useEffect(() => {
-    if (!isNative() && conversationId && api.connect) {
+    if (conversationId && api.connect) {
       api.connect(conversationId);
     }
   }, [conversationId, api]);
@@ -116,15 +121,179 @@ export function useChat({
     setIsConnected(true);
   }, []);
 
+  // The reply this view is watching, if any
+  const watchedTurnRef = useRef<string | null>(null);
+
+  /** Show that a reply is on its way */
+  const showWaiting = useCallback((turnId: string) => {
+    watchedTurnRef.current = turnId;
+    streamingContentRef.current = "";
+    setStreamingMessage({
+      id: `streaming-${Date.now()}`,
+      role: "assistant",
+      content: "",
+      timestamp: new Date(),
+      isStreaming: true,
+    });
+    setIsLoading(true);
+  }, []);
+
+  /** What this view does as a reply comes in, however it was asked for */
+  const replyHandlers = useCallback(
+    (reply: {
+      conversationId: string;
+      turnId: string;
+      messageId: string;
+      content: string;
+      attached: ComposerAttachment[];
+      /** Whether the message can be sent again as it was */
+      canResend: boolean;
+    }) => {
+      const stopWaiting = () => {
+        // Another reply took this view over
+        if (watchedTurnRef.current !== reply.turnId) return;
+        watchedTurnRef.current = null;
+        if (rafIdRef.current !== null) {
+          cancelAnimationFrame(rafIdRef.current);
+          rafIdRef.current = null;
+        }
+        streamingContentRef.current = "";
+        setIsLoading(false);
+        setStreamingMessage(null);
+        setToolCalls(new Map());
+      };
+
+      // Show a failed reply in the conversation and offer to retry the send
+      const failReply = async (
+        error: string,
+        { retryable, turnId }: { retryable: boolean; turnId?: string },
+      ) => {
+        const failed = await localDb.settleTurn(
+          reply.conversationId,
+          reply.turnId,
+          { content: error, isError: true },
+        );
+        if (failed && retryable && reply.canResend) {
+          setFailedSend({
+            conversationId: reply.conversationId,
+            content: reply.content,
+            attached: reply.attached,
+            messageIds: [reply.messageId, failed.id],
+            turnId,
+          });
+        }
+      };
+
+      return {
+        // Batched via rAF to cap renders at ~60fps
+        onToken: (token: string) => {
+          if (watchedTurnRef.current !== reply.turnId) return;
+          streamingContentRef.current += token;
+          if (rafIdRef.current === null) {
+            rafIdRef.current = requestAnimationFrame(() => {
+              rafIdRef.current = null;
+              setStreamingMessage((prev) =>
+                prev ? { ...prev, content: streamingContentRef.current } : null,
+              );
+            });
+          }
+        },
+        onComplete: async (message: Message) => {
+          stopWaiting();
+          setBillingNotice(null);
+
+          // A reply with nothing in it is shown as a failed reply to retry,
+          // never dropped silently
+          if (message.content.trim()) {
+            await localDb.settleTurn(reply.conversationId, reply.turnId, {
+              content: message.content,
+            });
+          } else {
+            await failReply(EMPTY_REPLY_MESSAGE, { retryable: true });
+          }
+        },
+        onError: async (error: string, code?: string) => {
+          const kind = getChatErrorKind(code);
+          if (kind !== "other") setBillingNotice(kind);
+          stopWaiting();
+          await failReply(error, {
+            retryable: canRetryChatError(code),
+            // The gateway may have finished it out of this app's reach
+            turnId: code === "gateway_unreachable" ? reply.turnId : undefined,
+          });
+        },
+        onToolStart: (toolId: string, name: string) => {
+          setToolCalls((prev) =>
+            new Map(prev).set(toolId, { toolId, name, status: "pending" }),
+          );
+        },
+        onToolResult: (
+          toolId: string,
+          name: string,
+          invocation: string,
+          output: string,
+          isError: boolean,
+        ) => {
+          setToolCalls((prev) =>
+            new Map(prev).set(toolId, {
+              toolId,
+              name,
+              status: isError ? "error" : "done",
+              invocation,
+              output,
+            }),
+          );
+        },
+        onRestart: () => {
+          if (watchedTurnRef.current !== reply.turnId) return;
+          streamingContentRef.current = "";
+          setToolCalls(new Map());
+        },
+        onDetach: stopWaiting,
+      };
+    },
+    [],
+  );
+
+  // Pick up a reply this conversation still waits for: the app was closed,
+  // or another conversation was opened, before it came
+  useEffect(() => {
+    if (!conversationId || !api.resumeReply) return;
+    let left = false;
+
+    void localDb.getPendingTurn(conversationId).then((pending) => {
+      if (left || !pending || watchedTurnRef.current) return;
+      const { turn, message } = pending;
+      showWaiting(turn.turnId);
+      void api.resumeReply?.(
+        conversationId,
+        turn.turnId,
+        replyHandlers({
+          conversationId,
+          turnId: turn.turnId,
+          messageId: turn.messageId,
+          content: message.content,
+          attached: [],
+          canResend: !message.attachments?.length,
+        }),
+      );
+    });
+
+    return () => {
+      left = true;
+    };
+  }, [conversationId, api, replyHandlers, showWaiting]);
+
   /**
-   * Send a message, with any attachments. Attachments are checked by the
-   * app's server first (screened, metadata removed, files read); a refusal
-   * returns its reason and nothing is sent or kept
+   * Send a message, with any attachments. Attachments are checked first
+   * (metadata removed, files read, and on the web app images screened); a
+   * refusal returns its reason and nothing is sent or kept
    */
   const sendMessage = useCallback(
     async (
       content: string,
       attached: ComposerAttachment[] = [],
+      turnId: string = crypto.randomUUID(),
     ): Promise<{ ok: boolean; error?: string; code?: string }> => {
       if ((!content.trim() && !attached.length) || isLoading) {
         return { ok: false };
@@ -135,35 +304,25 @@ export function useChat({
       let kept: localDb.NewAttachment[] = [];
 
       if (attached.length) {
-        // Attachments are checked by the web app's server, which the native
-        // app does not have
-        if (isNative()) {
-          return {
-            ok: false,
-            error: "Attachments aren't available in the app yet.",
-          };
-        }
-
         const files = attached.filter((a) => a.kind === "document");
-        let prepared: Awaited<ReturnType<typeof prepareChatAttachments>>;
+        let prepared: PreparedAttachments;
 
         try {
-          prepared = await prepareChatAttachments({
-            data: {
-              images: attached
-                .filter((a) => a.kind === "image")
-                .map(({ mediaType, data, name }) => ({
-                  mediaType,
-                  data,
-                  name,
-                })),
-              files: files.map(({ mediaType, data, name }) => ({
-                mediaType,
-                data,
-                name,
-              })),
-            },
-          });
+          const input = {
+            images: attached
+              .filter((a) => a.kind === "image")
+              .map(({ mediaType, data, name }) => ({ mediaType, data, name })),
+            files: files.map(({ mediaType, data, name }) => ({
+              mediaType,
+              data,
+              name,
+            })),
+          };
+          // The web app's server checks attachments; the native app has no
+          // server, so it prepares them itself for the user's own gateway
+          prepared = isNative()
+            ? await prepareLocalAttachments(input)
+            : await prepareChatAttachments({ data: input });
         } catch {
           return {
             ok: false,
@@ -243,40 +402,20 @@ export function useChat({
         { attachments: kept },
       );
 
-      // Show a failed reply in the conversation and offer to retry the send
-      const failReply = async (error: string, retryable: boolean) => {
-        if (!targetConversation) {
-          onError?.(error);
-          return;
-        }
-        const failed = await localDb.addMessage(
-          targetConversation,
-          "assistant",
-          error,
-          { isError: true },
-        );
-        if (retryable) {
-          setFailedSend({
-            conversationId: targetConversation,
-            content,
-            attached,
-            messageIds: [sent.id, failed.id],
-          });
-        }
-      };
+      await localDb.setPendingTurn(targetConversation, {
+        turnId,
+        messageId: sent.id,
+      });
+      showWaiting(turnId);
 
-      // Add placeholder for streaming assistant response
-      const assistantMessage: ChatMessage = {
-        id: `streaming-${Date.now()}`,
-        role: "assistant",
-        content: "",
-        timestamp: new Date(),
-        isStreaming: true,
-      };
-      setStreamingMessage(assistantMessage);
-
-      setIsLoading(true);
-      streamingContentRef.current = "";
+      const handlers = replyHandlers({
+        conversationId: targetConversation,
+        turnId,
+        messageId: sent.id,
+        content,
+        attached,
+        canResend: true,
+      });
 
       // Send message to gateway for AI response
       // NOTE: must happen before onConversationCreated (which triggers
@@ -285,84 +424,16 @@ export function useChat({
       await api.sendMessage(
         targetConversation,
         content.trim(),
-        // onToken — batch via rAF to cap renders at ~60fps
-        (token) => {
-          streamingContentRef.current += token;
-          if (rafIdRef.current === null) {
-            rafIdRef.current = requestAnimationFrame(() => {
-              rafIdRef.current = null;
-              setStreamingMessage((prev) =>
-                prev ? { ...prev, content: streamingContentRef.current } : null,
-              );
-            });
-          }
-        },
-        // onComplete
-        async (message: Message) => {
-          if (rafIdRef.current !== null) {
-            cancelAnimationFrame(rafIdRef.current);
-            rafIdRef.current = null;
-          }
-          setIsLoading(false);
-          setStreamingMessage(null);
-          setToolCalls(new Map());
-          setBillingNotice(null);
-
-          // Save assistant message to local DB. A reply with nothing in it
-          // is shown as a failed reply to retry, never dropped silently
-          const finalContent = message.content || streamingContentRef.current;
-          if (!finalContent.trim()) {
-            await failReply(EMPTY_REPLY_MESSAGE, true);
-          } else if (targetConversation) {
-            await localDb.addMessage(
-              targetConversation,
-              "assistant",
-              finalContent,
-            );
-          }
-
-          streamingContentRef.current = "";
-        },
-        // onError
-        async (error, code) => {
-          const kind = getChatErrorKind(code);
-          if (kind !== "other") setBillingNotice(kind);
-
-          if (rafIdRef.current !== null) {
-            cancelAnimationFrame(rafIdRef.current);
-            rafIdRef.current = null;
-          }
-          setIsLoading(false);
-          setStreamingMessage(null);
-          setToolCalls(new Map());
-          await failReply(error, canRetryChatError(code));
-          streamingContentRef.current = "";
-        },
+        handlers.onToken,
+        handlers.onComplete,
+        handlers.onError,
         // Pass NO_PERSONA_ID through so the gateway skips the system prompt
         personaId,
-        // onToolStart
-        (toolId, name) => {
-          setToolCalls((prev) => {
-            const next = new Map(prev);
-            next.set(toolId, { toolId, name, status: "pending" });
-            return next;
-          });
-        },
-        // onToolResult
-        (toolId, name, invocation, output, isError) => {
-          setToolCalls((prev) => {
-            const next = new Map(prev);
-            next.set(toolId, {
-              toolId,
-              name,
-              status: isError ? "error" : "done",
-              invocation,
-              output,
-            });
-            return next;
-          });
-        },
+        handlers.onToolStart,
+        handlers.onToolResult,
         outgoing,
+        turnId,
+        { onRestart: handlers.onRestart, onDetach: handlers.onDetach },
       );
 
       // Navigate to new conversation after WebSocket is established
@@ -372,7 +443,16 @@ export function useChat({
 
       return { ok: true };
     },
-    [conversationId, personaId, isLoading, api, onError, onConversationCreated],
+    [
+      conversationId,
+      personaId,
+      isLoading,
+      api,
+      onError,
+      onConversationCreated,
+      replyHandlers,
+      showWaiting,
+    ],
   );
 
   // A Retry belongs to the conversation it failed in
@@ -389,7 +469,7 @@ export function useChat({
     if (!retryable) return;
     setFailedSend(null);
     await localDb.deleteMessages(retryable.messageIds);
-    await sendMessage(retryable.content, retryable.attached);
+    await sendMessage(retryable.content, retryable.attached, retryable.turnId);
   }, [retryable, sendMessage]);
 
   const clearMessages = useCallback(() => {
