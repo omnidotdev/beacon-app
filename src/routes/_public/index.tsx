@@ -19,9 +19,9 @@ import { useEffect, useState } from "react";
 import { LuGithub as GithubIcon } from "react-icons/lu";
 import {
   RiDiscordLine as DiscordIcon,
-  RiSlackLine as SlackIcon,
   RiTelegramLine as TelegramIcon,
 } from "react-icons/ri";
+import { SiSignal as SignalIcon } from "react-icons/si";
 
 import { usePrices } from "@/hooks";
 import signIn from "@/lib/auth/signIn";
@@ -71,7 +71,7 @@ const features = [
   },
   {
     title: "Multi-Channel",
-    description: "One assistant across Discord, Telegram, Slack, and more",
+    description: "One assistant across Discord, Telegram, Signal, and more",
     icon: <MessageSquareIcon size={28} />,
   },
   {
@@ -122,7 +122,7 @@ const steps = [
 const channels = [
   { name: "Discord", icon: <DiscordIcon size={20} /> },
   { name: "Telegram", icon: <TelegramIcon size={20} /> },
-  { name: "Slack", icon: <SlackIcon size={20} /> },
+  { name: "Signal", icon: <SignalIcon size={20} /> },
 ];
 
 function HomePage() {
@@ -145,7 +145,7 @@ function HomePage() {
           </h1>
 
           <p className="mx-auto mb-10 max-w-2xl text-lg text-muted-foreground">
-            Voice, text, Discord, Telegram, Slack, and more. Deploy a single
+            Voice, text, Discord, Telegram, Signal, and more. Deploy a single
             binary and your assistant is everywhere. Free and open source.
           </p>
 
