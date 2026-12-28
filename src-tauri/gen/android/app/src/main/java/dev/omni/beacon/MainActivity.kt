@@ -22,6 +22,7 @@ class MainActivity : TauriActivity() {
   private var appWebView: WebView? = null
   private var multicastLock: WifiManager.MulticastLock? = null
   private var multicastWanted = false
+  private val secureStore by lazy { SecureStore(applicationContext) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -60,6 +61,13 @@ class MainActivity : TauriActivity() {
     multicastWanted = wanted
     if (wanted) acquireMulticastLock() else releaseMulticastLock()
   }
+
+  // Called over JNI from src-tauri/src/secure_storage.rs, and kept by name for R8
+  @Keep fun secureGet(name: String): String? = secureStore.get(name)
+
+  @Keep fun secureSet(name: String, value: String) = secureStore.set(name, value)
+
+  @Keep fun secureDelete(name: String) = secureStore.delete(name)
 
   private fun acquireMulticastLock() {
     try {

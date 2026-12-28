@@ -1,6 +1,6 @@
 // Secrets kept in the OS keychain on the native apps (Keychain on macOS and
-// iOS, Credential Manager on Windows, Secret Service on Linux), through the
-// app's secure storage commands. Each call throws when the platform has no
+// iOS, Credential Manager on Windows, Secret Service on Linux, the Keystore on
+// Android), through the app's secure storage commands. Each call throws when the platform has no
 // usable keychain, so a caller can decide how to fall back. Errors never
 // carry the value
 

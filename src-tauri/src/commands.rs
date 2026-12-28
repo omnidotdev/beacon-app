@@ -141,8 +141,8 @@ pub async fn stop_mdns_discovery(
 ///
 /// Fails when the platform has no usable keychain, so the app can fall back
 #[tauri::command]
-pub async fn get_secure_storage(key: String) -> Result<Option<String>, String> {
-    off_runtime(move || secure_storage::get(&key)).await
+pub async fn get_secure_storage(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    off_runtime(move || secure_storage::get(&app, &key)).await
 }
 
 /// Store a value in the OS keychain, replacing any value already there
@@ -151,8 +151,8 @@ pub async fn get_secure_storage(key: String) -> Result<Option<String>, String> {
 ///
 /// Fails when the platform has no usable keychain, so the app can fall back
 #[tauri::command]
-pub async fn set_secure_storage(key: String, value: String) -> Result<(), String> {
-    off_runtime(move || secure_storage::set(&key, &value)).await
+pub async fn set_secure_storage(app: AppHandle, key: String, value: String) -> Result<(), String> {
+    off_runtime(move || secure_storage::set(&app, &key, &value)).await
 }
 
 /// Remove a value from the OS keychain; removing one that is absent succeeds
@@ -161,8 +161,8 @@ pub async fn set_secure_storage(key: String, value: String) -> Result<(), String
 ///
 /// Fails when the platform has no usable keychain
 #[tauri::command]
-pub async fn delete_secure_storage(key: String) -> Result<(), String> {
-    off_runtime(move || secure_storage::delete(&key)).await
+pub async fn delete_secure_storage(app: AppHandle, key: String) -> Result<(), String> {
+    off_runtime(move || secure_storage::delete(&app, &key)).await
 }
 
 /// Run a blocking keychain call on the blocking pool, since it can wait on a

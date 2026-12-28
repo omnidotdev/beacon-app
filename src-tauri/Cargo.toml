@@ -46,12 +46,13 @@ directories = "6"
 # Local network gateway discovery (same major as the gateway's advertiser)
 mdns-sd = "0.11"
 
-# Android: ask MainActivity for the Wi-Fi multicast lock while browsing
+# Android: ask MainActivity for the Wi-Fi multicast lock while browsing, and
+# for the secrets it keeps in the Keystore
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
 # OS keychain for secrets (device identity, gateway keys). No Android backend
-# exists, so Android reports secure storage as unavailable
+# exists, so the app keeps them itself there (see `SecureStore.kt`)
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
 
