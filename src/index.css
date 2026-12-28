@@ -199,6 +199,17 @@
     font-family: "Outfit", "Outfit Fallback", system-ui, sans-serif;
   }
 
+  /* While scanning a QR code the camera shows behind the page, so everything
+     but the scanner's own overlay is hidden */
+  html.scanning,
+  html.scanning body {
+    background: transparent;
+  }
+
+  html.scanning body > :not([data-scan-overlay]) {
+    visibility: hidden;
+  }
+
   button,
   [role="button"],
   a,

@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ExternalLink, Key, Sparkles, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import ScanConnectCode from "@/components/ScanConnectCode";
 import type { ProviderInfo, ProvidersResponse, SystemStatus } from "@/lib/api";
 import signIn from "@/lib/auth/signIn";
 import { BASE_URL } from "@/lib/config/env.config";
@@ -10,6 +11,7 @@ import {
   type DiscoveredGateway,
   getGatewayDiscovery,
 } from "@/lib/gateway";
+import { parseConnectCode, reachableUrl } from "@/lib/gateway/connectCode";
 import { normalizeGatewayUrl } from "@/lib/gateway/discovery";
 import {
   forgetRefusedGatewayKey,
@@ -18,7 +20,7 @@ import {
   saveGatewayKey,
 } from "@/lib/gateway/gatewayKey";
 import { keyPrompt, skipSetup } from "@/lib/gateway/setupFlow";
-import { isNative } from "@/lib/platform";
+import { getPlatform, isNative } from "@/lib/platform";
 import createMetaTags from "@/lib/util/createMetaTags";
 
 export const Route = createFileRoute("/_public/setup")({
@@ -40,6 +42,7 @@ const KEY_REFUSED_MESSAGE =
 
 function SetupPage() {
   const native = isNative();
+  const phone = getPlatform() === "mobile";
   const navigate = useNavigate();
   const [step, setStep] = useState<SetupStep>("gateway");
   const [gateways, setGateways] = useState<DiscoveredGateway[]>([]);
@@ -51,6 +54,8 @@ function SetupPage() {
   const [gatewayKeyInput, setGatewayKeyInput] = useState("");
   const [showManual, setShowManual] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Finding the gateway a scanned code names
+  const [isCheckingCode, setIsCheckingCode] = useState(false);
 
   // Provider setup state
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -130,13 +135,8 @@ function SetupPage() {
     }
   };
 
-  const handleManualConnect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualUrl.trim()) return;
-
-    setError(null);
-    const url = normalizeGatewayUrl(manualUrl);
-    const key = gatewayKeyInput.trim();
+  /** Connect to the gateway at `url`, keeping `key` for it when there is one */
+  const connectWithKey = async (url: string, key: string | null) => {
     try {
       if (key) await saveGatewayKey(url, key);
       setGatewayKeyInput("");
@@ -151,6 +151,32 @@ function SetupPage() {
         return;
       }
       setError(e instanceof Error ? e.message : "Connection failed");
+    }
+  };
+
+  const handleManualConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualUrl.trim()) return;
+
+    setError(null);
+    await connectWithKey(
+      normalizeGatewayUrl(manualUrl),
+      gatewayKeyInput.trim() || null,
+    );
+  };
+
+  const handleScan = async (content: string) => {
+    setError(null);
+    setIsCheckingCode(true);
+    try {
+      const { urls, key } = parseConnectCode(content);
+      const url = await reachableUrl(urls);
+      setManualUrl(url);
+      await connectWithKey(url, key);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Connection failed");
+    } finally {
+      setIsCheckingCode(false);
     }
   };
 
@@ -383,6 +409,15 @@ function SetupPage() {
           <div className="mb-4 rounded-md bg-red-500/10 p-3 text-center text-sm text-red-400">
             {error}
           </div>
+        )}
+
+        {/* Only the phone app has a camera scanner */}
+        {phone && (
+          <ScanConnectCode
+            disabled={isConnecting || isCheckingCode}
+            onScan={handleScan}
+            onError={setError}
+          />
         )}
 
         {/* Discovered Gateways */}
