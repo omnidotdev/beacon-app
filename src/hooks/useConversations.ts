@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-import type { PersonaInfo } from "@/lib/api";
+import type { PersonaInfo, SavedChat } from "@/lib/api";
+import bringSavedChat from "@/lib/chat/bringSavedChat";
+import { listConversations } from "@/lib/chat/savedChats";
 import * as localDb from "@/lib/db/conversations";
 import { NO_PERSONA, NO_PERSONA_ID } from "@/lib/persona";
 import { writePersonaCookie } from "@/lib/personaCookie";
@@ -90,13 +92,31 @@ function useCurrentPersonaId(): string {
 
 export function useConversations() {
   const personaId = useCurrentPersonaId();
+  const api = useApi();
+
+  // The ones the gateway keeps, held on any device. Only listed, never stored
+  // here until opened. With no answer (offline, or an older gateway), this
+  // device's own still show
+  const { data: saved } = useQuery({
+    queryKey: ["conversations", "saved"],
+    queryFn: async () => (await api.getSavedChats?.()) ?? [],
+    enabled: !!api.getSavedChats,
+  });
 
   // Use Dexie's live query for reactive IndexedDB updates. Undefined until
   // IndexedDB has answered, so the list shows a loading state rather than
   // "No conversations yet" before the saved conversations appear
-  const conversations = useLiveQuery(
-    () => localDb.getConversations(personaId),
+  const local = useLiveQuery(
+    async () => ({
+      conversations: await localDb.getConversations(personaId),
+      ids: await localDb.getConversationIds(),
+    }),
     [personaId],
+  );
+  const conversations = useMemo(
+    () =>
+      local && listConversations(local.conversations, local.ids, saved ?? []),
+    [local, saved],
   );
 
   return {
@@ -133,16 +153,29 @@ export function useDeleteConversation() {
       await api.deleteConversation(conversationId);
       await localDb.deleteConversation(conversationId);
     },
-    onSuccess: () => {
+    onSuccess: (_data, conversationId) => {
+      // Gone from the list at once, not when the gateway next answers
+      queryClient.setQueryData<SavedChat[]>(
+        ["conversations", "saved"],
+        (chats) => chats?.filter(({ id }) => id !== conversationId),
+      );
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
     },
   });
 }
 
 export function useUpdateConversationTitle() {
+  const api = useApi();
+  const personaId = useCurrentPersonaId();
+
   return useMutation({
-    mutationFn: ({ id, title }: { id: string; title: string }) =>
-      localDb.updateConversationTitle(id, title),
+    mutationFn: async ({ id, title }: { id: string; title: string }) => {
+      // Titles are kept on this device, so a chat held elsewhere comes first
+      if (!(await localDb.conversationExists(id))) {
+        await bringSavedChat(api, id, personaId);
+      }
+      await localDb.updateConversationTitle(id, title);
+    },
   });
 }
 

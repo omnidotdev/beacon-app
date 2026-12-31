@@ -1,4 +1,5 @@
 import { accountUrl } from "@omnidotdev/providers/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useRouteContext } from "@tanstack/react-router";
 import {
   Check,
@@ -30,6 +31,7 @@ import {
 } from "@/hooks";
 import type { ProviderInfo, ProviderType } from "@/lib/api";
 import signOut from "@/lib/auth/signOut";
+import getSavedElsewhere from "@/lib/chat/savedElsewhere";
 import { ACCOUNT_URL, SYNAPSE_API_URL } from "@/lib/config/env.config";
 import { db } from "@/lib/db";
 import * as localDb from "@/lib/db/conversations";
@@ -67,6 +69,7 @@ function SettingsPage() {
   const [isSigningOut, setIsSigningOut] = useState(false);
 
   const api = useApi();
+  const queryClient = useQueryClient();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -80,10 +83,17 @@ function SettingsPage() {
       const messages = await db.messages.toArray();
       const attachments = await db.attachments.toArray();
 
+      // Chats held on other devices too. Without an answer, this device's
+      // are still exported, and the person is told the rest are missing
+      const elsewhere = await getSavedElsewhere(
+        api,
+        conversations.map(({ id }) => id),
+      ).catch(() => null);
+
       const data = {
         exportedAt: new Date().toISOString(),
-        conversations,
-        messages,
+        conversations: [...conversations, ...(elsewhere?.conversations ?? [])],
+        messages: [...messages, ...(elsewhere?.messages ?? [])],
         attachments,
       };
 
@@ -96,12 +106,17 @@ function SettingsPage() {
       a.download = `beacon-chats-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
+      if (!elsewhere) {
+        toast.error(
+          "Only this device's chats were exported. Try again later for the rest.",
+        );
+      }
     } catch (err) {
       console.error("Failed to export chats:", err);
     } finally {
       setIsExporting(false);
     }
-  }, []);
+  }, [api]);
 
   const handleClearChats = useCallback(async () => {
     setIsClearing(true);
@@ -110,6 +125,7 @@ function SettingsPage() {
       // the chats in place to try again
       await api.clearConversations?.();
       await localDb.clearAllData();
+      queryClient.setQueryData(["conversations", "saved"], []);
       setShowClearConfirm(false);
       toast.success("All chats cleared");
     } catch (err) {
@@ -118,7 +134,7 @@ function SettingsPage() {
     } finally {
       setIsClearing(false);
     }
-  }, [api]);
+  }, [api, queryClient]);
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
@@ -353,9 +369,10 @@ function SettingsPage() {
 
           <SettingsSection title="Data">
             <p className="mb-4 text-sm text-muted-foreground">
-              Conversations, and the images and files attached to them, are
-              stored locally on your device. Clearing chats deletes them, and
-              their history on Beacon's servers
+              Your chats are saved to your account when you're signed in, so
+              they show on every device. Images and files attached to them stay
+              on the device you sent them from. Clearing chats deletes them from
+              this device and from your account
             </p>
             <div className="flex gap-3">
               <button
