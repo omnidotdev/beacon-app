@@ -1,5 +1,73 @@
 # @omnidotdev/beacon-app
 
+## 0.5.0
+
+### Minor Changes
+
+- [#92](https://github.com/omnidotdev/beacon-app/pull/92) [`eea141d`](https://github.com/omnidotdev/beacon-app/commit/eea141dccc208f1c463bc29a55b03764e4eed26b) Thanks [@coopbri](https://github.com/coopbri)! - You can now switch persona from the top of the chat, and picking a persona from the menu on a phone closes the menu.
+
+- [#75](https://github.com/omnidotdev/beacon-app/pull/75) [`52f9c1b`](https://github.com/omnidotdev/beacon-app/commit/52f9c1bf779ff7b34d17e92ced670cac5a22494e) Thanks [@coopbri](https://github.com/coopbri)! - Attached images that don't pass Omni's content check now say so plainly, with a next step and a support contact. When the check can't run, a separate message asks you to try again.
+
+- [#96](https://github.com/omnidotdev/beacon-app/pull/96) [`80f7bd2`](https://github.com/omnidotdev/beacon-app/commit/80f7bd2ab1d4e2330e8bda5f5e61bfd4f16aef8f) Thanks [@coopbri](https://github.com/coopbri)! - Copy any answer, or a single block of code in it, with one tap.
+
+- [#90](https://github.com/omnidotdev/beacon-app/pull/90) [`a3b4f8e`](https://github.com/omnidotdev/beacon-app/commit/a3b4f8e07d4f244ed4527f368a802a06a835ce95) Thanks [@coopbri](https://github.com/coopbri)! - The app now finds Beacon gateways on your local network on its own, so Setup lists them without typing an address.
+
+- [#96](https://github.com/omnidotdev/beacon-app/pull/96) [`80f7bd2`](https://github.com/omnidotdev/beacon-app/commit/80f7bd2ab1d4e2330e8bda5f5e61bfd4f16aef8f) Thanks [@coopbri](https://github.com/coopbri)! - Replies now appear as they are written. You can stop a reply partway and keep what it said, or press Try again under the last answer for a new one.
+
+- [#93](https://github.com/omnidotdev/beacon-app/pull/93) [`48799fb`](https://github.com/omnidotdev/beacon-app/commit/48799fbb4891008f498d9fa8be313ea5613af685) Thanks [@coopbri](https://github.com/coopbri)! - You can now attach images, PDFs and text files in the desktop and mobile apps, not only on the web.
+
+- [#89](https://github.com/omnidotdev/beacon-app/pull/89) [`0a49e07`](https://github.com/omnidotdev/beacon-app/commit/0a49e07708332484d5d4d7455ec7691b41817c19) Thanks [@coopbri](https://github.com/coopbri)! - The Android app now opens on Setup, where you connect or pair your own Beacon gateway on your network, instead of a blank screen. Plain http is used only for gateways at local addresses; any other gateway needs an https address.
+
+- [#93](https://github.com/omnidotdev/beacon-app/pull/93) [`48799fb`](https://github.com/omnidotdev/beacon-app/commit/48799fbb4891008f498d9fa8be313ea5613af685) Thanks [@coopbri](https://github.com/coopbri)! - Leaving the app, switching chats or losing signal no longer loses a reply. Beacon keeps writing it, and it is there when you come back.
+
+- [#98](https://github.com/omnidotdev/beacon-app/pull/98) [`50d3ff7`](https://github.com/omnidotdev/beacon-app/commit/50d3ff79e95acbf8e7781e9e5bf1508ba966d5fa) Thanks [@coopbri](https://github.com/coopbri)! - Your chats now show on every device you sign in on, so you can open, continue, or delete them anywhere. Images and files attached to a chat stay on the device you sent them from.
+
+- [#97](https://github.com/omnidotdev/beacon-app/pull/97) [`eaf9f19`](https://github.com/omnidotdev/beacon-app/commit/eaf9f19309f199f78834863745fb90061cffff82) Thanks [@coopbri](https://github.com/coopbri)! - The phone app can now connect to your own gateway by scanning a QR code: run `beacon connect` on the gateway's computer and tap Scan QR code in setup. There is no address or key to type.
+
+### Patch Changes
+
+- [#86](https://github.com/omnidotdev/beacon-app/pull/86) [`93e65c3`](https://github.com/omnidotdev/beacon-app/commit/93e65c35770bc807a5e81652d5c9b60393f5a43c) Thanks [@coopbri](https://github.com/coopbri)! - The Android app builds again: it now uses built-in TLS instead of the system's OpenSSL, which Android does not have.
+
+- [#97](https://github.com/omnidotdev/beacon-app/pull/97) [`eaf9f19`](https://github.com/omnidotdev/beacon-app/commit/eaf9f19309f199f78834863745fb90061cffff82) Thanks [@coopbri](https://github.com/coopbri)! - The Android app now remembers your gateway's API key after it closes, kept encrypted on the phone, and stores its device identity the same way.
+
+- [#87](https://github.com/omnidotdev/beacon-app/pull/87) [`a8ca197`](https://github.com/omnidotdev/beacon-app/commit/a8ca197851e6ac6a345b3716150d325a5986be03) Thanks [@coopbri](https://github.com/coopbri)! - The Android app no longer closes on launch, and it shows the Beacon logo as its app icon.
+
+- [#89](https://github.com/omnidotdev/beacon-app/pull/89) [`0a49e07`](https://github.com/omnidotdev/beacon-app/commit/0a49e07708332484d5d4d7455ec7691b41817c19) Thanks [@coopbri](https://github.com/coopbri)! - On Android, the header and chat box no longer sit under the status bar, navigation bar or keyboard.
+
+- [#94](https://github.com/omnidotdev/beacon-app/pull/94) [`dbc95d4`](https://github.com/omnidotdev/beacon-app/commit/dbc95d444a86aa885fa17169aa230373a0526ff9) Thanks [@coopbri](https://github.com/coopbri)! - The home page now lists Signal instead of Slack, which Beacon no longer connects to.
+
+- [#92](https://github.com/omnidotdev/beacon-app/pull/92) [`eea141d`](https://github.com/omnidotdev/beacon-app/commit/eea141dccc208f1c463bc29a55b03764e4eed26b) Thanks [@coopbri](https://github.com/coopbri)! - Chat no longer says to connect an AI provider when the gateway was briefly unreachable, and it notices a newly added model without a restart.
+
+- [#74](https://github.com/omnidotdev/beacon-app/pull/74) [`63caaac`](https://github.com/omnidotdev/beacon-app/commit/63caaac0c6ad5bc43eea543d95a3f087b664d899) Thanks [@coopbri](https://github.com/coopbri)! - Self-hosted installs no longer trust a client-sent `cf-connecting-ip` header for sign-in rate limits and session IPs. Set `TRUSTED_PROXY_HEADERS=cf-connecting-ip` when the app runs behind Cloudflare.
+
+- [#95](https://github.com/omnidotdev/beacon-app/pull/95) [`a941c2f`](https://github.com/omnidotdev/beacon-app/commit/a941c2fc92c697f5a01c489dd2b6f3e74c5a54d6) Thanks [@coopbri](https://github.com/coopbri)! - On a new chat, the border between the two overlapping avatars is now even all the way round.
+
+- [#72](https://github.com/omnidotdev/beacon-app/pull/72) [`444163b`](https://github.com/omnidotdev/beacon-app/commit/444163b1ab028916fdd1a8d07074b63089e33634) Thanks [@coopbri](https://github.com/coopbri)! - The Free plan description now matches the plan catalog.
+
+- [#83](https://github.com/omnidotdev/beacon-app/pull/83) [`c0f9500`](https://github.com/omnidotdev/beacon-app/commit/c0f950029b3f95216dffe75c4471f40fdb8f0d35) Thanks [@coopbri](https://github.com/coopbri)! - The app can now connect to a self-hosted gateway that has an API key: enter the key with the gateway's address in setup, and the app keeps it in the device's keychain, or for the current tab on the web. If the gateway later refuses the key, the app forgets it and asks for it again in setup.
+
+- [#92](https://github.com/omnidotdev/beacon-app/pull/92) [`eea141d`](https://github.com/omnidotdev/beacon-app/commit/eea141dccc208f1c463bc29a55b03764e4eed26b) Thanks [@coopbri](https://github.com/coopbri)! - Chat reconnects to your gateway when the app returns to the foreground or comes back online, and says the gateway can't be reached instead of asking you to sign in again.
+
+- [#82](https://github.com/omnidotdev/beacon-app/pull/82) [`6892d6b`](https://github.com/omnidotdev/beacon-app/commit/6892d6b2810ff627fcfb4fe69833d28410a25f02) Thanks [@coopbri](https://github.com/coopbri)! - The desktop and iOS apps now keep their device identity in the operating system's keychain instead of browser storage, and move an existing identity there on first launch so the device keeps its ID.
+
+- [#79](https://github.com/omnidotdev/beacon-app/pull/79) [`dbcb703`](https://github.com/omnidotdev/beacon-app/commit/dbcb703bb599de762aeb926bc85cb54b1f2d7a8c) Thanks [@coopbri](https://github.com/coopbri)! - When a gateway is already holding as many devices as it allows, the app stops retrying until you connect again, instead of reconnecting over and over.
+
+- [#91](https://github.com/omnidotdev/beacon-app/pull/91) [`3bb6405`](https://github.com/omnidotdev/beacon-app/commit/3bb64051e554df5cd2fd9c83dedfcff21e86b1e3) Thanks [@coopbri](https://github.com/coopbri)! - The Beacon logo and persona avatars are now solid, so nothing behind them shows through.
+
+- [#92](https://github.com/omnidotdev/beacon-app/pull/92) [`eea141d`](https://github.com/omnidotdev/beacon-app/commit/eea141dccc208f1c463bc29a55b03764e4eed26b) Thanks [@coopbri](https://github.com/coopbri)! - Your avatar on the empty chat screen is now solid, so the persona's avatar no longer shows through it.
+
+- [#95](https://github.com/omnidotdev/beacon-app/pull/95) [`a941c2f`](https://github.com/omnidotdev/beacon-app/commit/a941c2fc92c697f5a01c489dd2b6f3e74c5a54d6) Thanks [@coopbri](https://github.com/coopbri)! - A reply no longer shows up several times when the app finds its gateway again while the reply is being written.
+
+- [#95](https://github.com/omnidotdev/beacon-app/pull/95) [`a941c2f`](https://github.com/omnidotdev/beacon-app/commit/a941c2fc92c697f5a01c489dd2b6f3e74c5a54d6) Thanks [@coopbri](https://github.com/coopbri)! - Avatars beside chat messages stay round on narrow screens.
+
+- [#78](https://github.com/omnidotdev/beacon-app/pull/78) [`cc0e792`](https://github.com/omnidotdev/beacon-app/commit/cc0e7928a7cacd7362c3a1b3b9e8cadd695a3bff) Thanks [@coopbri](https://github.com/coopbri)! - A scheduled run's result that arrives while Beacon is replying now shows as its own message instead of inside the reply, and it is saved to the chat Beacon kept it in.
+
+- [#77](https://github.com/omnidotdev/beacon-app/pull/77) [`1d071ec`](https://github.com/omnidotdev/beacon-app/commit/1d071ecdb2c475a8029c7f9c4cd574b14343d363) Thanks [@coopbri](https://github.com/coopbri)! - A scheduled run's result now shows as its own message, in the chat you last opened or in a new chat named after it, instead of being added to the start of your next reply. A reply cut off by a lost connection no longer carries into the next one.
+
+- [#92](https://github.com/omnidotdev/beacon-app/pull/92) [`eea141d`](https://github.com/omnidotdev/beacon-app/commit/eea141dccc208f1c463bc29a55b03764e4eed26b) Thanks [@coopbri](https://github.com/coopbri)! - The message box hint for a missing AI model is shorter, so it fits on one line on phones.
+
+- [#85](https://github.com/omnidotdev/beacon-app/pull/85) [`438ec94`](https://github.com/omnidotdev/beacon-app/commit/438ec942afffdc877085135a4d4f12fda30ebb16) Thanks [@coopbri](https://github.com/coopbri)! - The AI providers settings no longer say that signing in with Omni gives cross-device sync, which is not available yet.
+
 ## 0.4.1
 
 ### Patch Changes
