@@ -43,6 +43,8 @@ interface ChatViewProps {
   messages: ChatMessage[];
   /** A saved conversation's messages are still loading */
   messagesLoading?: boolean;
+  /** Set when a conversation held on another device could not be opened */
+  onRetryOpen?: () => void;
   isLoading: boolean;
   isConnected: boolean;
   /**
@@ -74,6 +76,7 @@ interface ChatViewProps {
 function ChatView({
   messages,
   messagesLoading = false,
+  onRetryOpen,
   isLoading,
   isConnected,
   onSendMessage,
@@ -93,7 +96,10 @@ function ChatView({
     null,
   );
 
-  const canSend = isConnected && modelLoaded !== false;
+  // A conversation whose messages are not here yet takes no new one, which
+  // would read as if it started there
+  const canSend =
+    isConnected && modelLoaded !== false && !messagesLoading && !onRetryOpen;
   // On the web, attachments are checked by the app's server for a signed-in
   // user. The native app prepares its own and talks to the user's own gateway
   const canAttach = isNative() || Boolean(user);
@@ -146,6 +152,22 @@ function ChatView({
               </span>
               <span>Loading</span>
             </div>
+          ) : onRetryOpen ? (
+            <div
+              role="alert"
+              className="flex flex-col items-center gap-3 text-center"
+            >
+              <p className="text-sm text-muted-foreground">
+                This conversation couldn't be opened. Try again in a moment.
+              </p>
+              <button
+                type="button"
+                onClick={onRetryOpen}
+                className="btn-glass px-4 py-2 text-sm"
+              >
+                Try again
+              </button>
+            </div>
           ) : (
             <EmptyState
               persona={persona}
@@ -196,7 +218,7 @@ function ChatView({
         // it, never sends it, so they show while still connecting (shown only
         // once connected, they pushed the page up when they appeared)
         suggestions={
-          persona && modelLoaded !== false && !messagesLoading
+          persona && modelLoaded !== false && !messagesLoading && !onRetryOpen
             ? examplePromptsFor(persona.id)
             : undefined
         }

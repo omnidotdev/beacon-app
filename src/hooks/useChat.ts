@@ -14,6 +14,7 @@ import { toSendFailure } from "@/lib/chat/attachmentRefusal";
 import prepareLocalAttachments, {
   type PreparedAttachments,
 } from "@/lib/chat/prepareLocalAttachments";
+import { savedChatTitle } from "@/lib/chat/savedChats";
 import * as localDb from "@/lib/db/conversations";
 import getChatErrorKind, {
   type BillingNoticeKind,
@@ -397,6 +398,12 @@ export function useChat({
           onError?.("Failed to create conversation");
           return { ok: false };
         }
+      } else {
+        await localDb.ensureConversation(
+          targetConversation,
+          personaId,
+          savedChatTitle(title),
+        );
       }
 
       // Update ref immediately for event filtering

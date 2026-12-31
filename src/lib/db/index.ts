@@ -2,8 +2,10 @@
 //
 // Stores conversations and messages client-side for:
 // - Offline access
-// - Privacy (data stays on device)
-// - Zero server storage cost for cloud users
+// - Attachments, which stay on this device
+//
+// The gateway keeps each conversation's text history as well, which is how a
+// signed-in user finds their chats on another device
 
 import Dexie, { type EntityTable } from "dexie";
 

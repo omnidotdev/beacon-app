@@ -23,6 +23,7 @@ export {
   useRemoveProvider,
   useSetActiveProvider,
 } from "./useProviders";
+export { useSavedChat } from "./useSavedChat";
 export {
   useInstalledSkills,
   useInstallSkill,

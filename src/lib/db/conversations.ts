@@ -1,6 +1,12 @@
 // Conversation and message operations for local IndexedDB storage
 
-import type { Conversation, Message, MessageAttachment } from "../api/types";
+import type {
+  Conversation,
+  Message,
+  MessageAttachment,
+  SavedMessage,
+} from "../api/types";
+import { newSavedMessages } from "../chat/savedChats";
 import {
   db,
   generateId,
@@ -105,6 +111,33 @@ export async function createConversation(
     lastMessage: null,
     updatedAt: conversation.updatedAt,
   };
+}
+
+/**
+ * Keep a conversation under an id it already has, unless it is kept: one held
+ * on another device whose messages are gone still takes new ones
+ */
+export async function ensureConversation(
+  id: string,
+  personaId: string,
+  title: string,
+): Promise<void> {
+  await db.transaction("rw", [db.conversations], async () => {
+    if (await db.conversations.get(id)) return;
+    const now = Date.now();
+    await db.conversations.add({
+      id,
+      title,
+      personaId,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+}
+
+/** The ids of every conversation kept locally, whichever persona it is with */
+export async function getConversationIds(): Promise<string[]> {
+  return db.conversations.toCollection().primaryKeys();
 }
 
 /** Whether a conversation is kept locally */
@@ -273,6 +306,50 @@ export async function deleteMessages(ids: string[]): Promise<void> {
   await db.transaction("rw", [db.messages, db.attachments], async () => {
     await db.attachments.where("messageId").anyOf(ids).delete();
     await db.messages.bulkDelete(ids);
+  });
+}
+
+/**
+ * Add what the gateway keeps of a conversation and this device does not: all
+ * of one held on another device, or the turns added there since. One that is
+ * waiting for a reply is left alone, since the reply brings itself
+ */
+export async function mergeSavedChat(
+  chat: { id: string; title: string; personaId: string },
+  saved: SavedMessage[],
+): Promise<void> {
+  if (!saved.length) return;
+  await db.transaction("rw", [db.conversations, db.messages], async () => {
+    const kept = await db.conversations.get(chat.id);
+    if (kept?.pendingTurn) return;
+
+    const messages = await db.messages
+      .where("conversationId")
+      .equals(chat.id)
+      .sortBy("timestamp");
+    const added = newSavedMessages(messages, saved);
+    if (!added.length) return;
+
+    await db.messages.bulkAdd(
+      added.map(({ id, timestamp, role, content }) => ({
+        id: generateId(),
+        conversationId: chat.id,
+        role,
+        content,
+        timestamp,
+        ...(role === "assistant" ? { gatewayId: id } : {}),
+      })),
+    );
+    const updatedAt = added[added.length - 1]?.timestamp ?? Date.now();
+    if (kept) {
+      await db.conversations.update(chat.id, { updatedAt });
+    } else {
+      await db.conversations.add({
+        ...chat,
+        createdAt: added[0]?.timestamp ?? updatedAt,
+        updatedAt,
+      });
+    }
   });
 }
 

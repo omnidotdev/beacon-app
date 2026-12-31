@@ -44,6 +44,22 @@ export interface Conversation {
   updatedAt: number;
 }
 
+/** A conversation the gateway keeps for the signed-in user */
+export interface SavedChat {
+  id: string;
+  /** The start of its first message, or null when it holds no message */
+  firstMessage: string | null;
+  updatedAt: number;
+}
+
+/** A message the gateway keeps, under its own id */
+export interface SavedMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  timestamp: number;
+}
+
 export interface Message {
   id: string;
   role: "user" | "assistant" | "system";
@@ -281,6 +297,10 @@ export interface ApiClient {
   // Conversations (native) / Sessions (web)
   getConversations(): Promise<Conversation[]>;
   createConversation(): Promise<Conversation>;
+  /** The signed-in user's conversations kept by the gateway, newest first */
+  getSavedChats?(): Promise<SavedChat[]>;
+  /** What the gateway keeps of one, oldest first; empty when it keeps none */
+  getSavedMessages?(conversationId: string): Promise<SavedMessage[]>;
   /** Delete a conversation's history on the gateway */
   deleteConversation(conversationId: string): Promise<void>;
   /** Delete the history of every conversation on the gateway (Clear all chats) */

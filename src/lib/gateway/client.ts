@@ -22,6 +22,8 @@ import type {
   ProviderType,
   PushedMessageListener,
   ReplyHandlers,
+  SavedChat,
+  SavedMessage,
   SearchPersonasParams,
   SearchSkillsParams,
   SendOptions,
@@ -938,6 +940,21 @@ export function createGatewayClient(
         lastMessage: null,
         updatedAt: Date.now(),
       };
+    },
+
+    // The signed-in user's conversations, whichever device they were held on
+    async getSavedChats(): Promise<SavedChat[]> {
+      const { conversations } = await fetchWithAuth<{
+        conversations: SavedChat[];
+      }>("/api/conversations");
+      return conversations;
+    },
+
+    async getSavedMessages(conversationId: string): Promise<SavedMessage[]> {
+      const { messages } = await fetchWithAuth<{ messages: SavedMessage[] }>(
+        `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
+      );
+      return messages;
     },
 
     // The gateway keeps each conversation's text history; deleting a

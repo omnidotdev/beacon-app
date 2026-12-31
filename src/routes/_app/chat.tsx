@@ -14,6 +14,7 @@ import {
   useChat,
   usePersona,
   useProviders,
+  useSavedChat,
   useSystemStatus,
 } from "@/hooks";
 import { isCloudDeployment } from "@/lib/api";
@@ -88,6 +89,9 @@ function ChatPage() {
     onError: setError,
     onConversationCreated: handleConversationCreated,
   });
+
+  // One held on another device comes here when it is opened
+  const savedChat = useSavedChat(conversationId, persona?.id ?? "orin");
 
   // Clean up empty conversations when navigating away
   const prevConversationRef = useRef<string | null>(null);
@@ -197,7 +201,8 @@ function ChatPage() {
       <ChatView
         key={conversationId ?? "new"}
         messages={messages}
-        messagesLoading={messagesLoading}
+        messagesLoading={messagesLoading || savedChat.isOpening}
+        onRetryOpen={savedChat.isError ? savedChat.retry : undefined}
         isLoading={isLoading}
         isConnected={isConnected}
         toolCalls={toolCalls}
